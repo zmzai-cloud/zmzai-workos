@@ -1,4 +1,4 @@
-import { fetchAgentRecentSessions, searchAgentSessions, type AgentSessionListItem } from "@/lib/agent-client";
+import { searchAgentSessions, type AgentSessionListItem } from "@/lib/agent-client";
 import { NoteModel } from "@/models/note";
 import { TodoModel } from "@/models/todo";
 import type { NoteView } from "@/lib/domain/notes";
@@ -11,10 +11,13 @@ export type SearchHit =
   | { kind: "todo"; todo: TodoView; snippet: string }
   | { kind: "conversation"; conversation: AgentSessionListItem };
 
+export type SearchSource = "notes" | "todos" | "conversations";
+
 export type SearchResult = {
   notes: Array<Extract<SearchHit, { kind: "note" }>>;
   todos: Array<Extract<SearchHit, { kind: "todo" }>>;
   conversations: Array<Extract<SearchHit, { kind: "conversation" }>>;
+  failedSources: SearchSource[];
 };
 
 function escapeRegex(value: string): string {
@@ -60,36 +63,46 @@ const toTodoView = (doc: Record<string, unknown>): TodoView => ({
 export async function searchWorkspace(userId: string, rawQuery: string, options: { limit?: number } = {}): Promise<SearchResult> {
   const limit = Math.min(Math.max(options.limit ?? 8, 1), 20);
   const query = rawQuery.trim().slice(0, 120);
-  if (!query) {
-    // 空查询：返回最近打开项（最近笔记 + 最近待办 + 最近对话）。
-    const [recentNotes, recentTodos, sessions] = await Promise.all([
-      NoteModel.find({ userId }).sort({ updatedAt: -1 }).limit(limit).lean(),
-      TodoModel.find({ userId }).sort({ updatedAt: -1 }).limit(limit).lean(),
-      fetchAgentRecentSessions(userId, limit),
-    ]);
-    return {
-      notes: recentNotes.map((doc) => ({ kind: "note" as const, note: toNoteView(doc as Record<string, unknown>), snippet: String((doc as Record<string, unknown>).markdown ?? "").slice(0, 80) })),
-      todos: recentTodos.map((doc) => ({ kind: "todo" as const, todo: toTodoView(doc as Record<string, unknown>), snippet: String((doc as Record<string, unknown>).description ?? "") })),
-      conversations: sessions.map((conversation) => ({ kind: "conversation" as const, conversation })),
-    };
-  }
-  const pattern = new RegExp(escapeRegex(query), "i");
-  const [noteDocs, todoDocs, sessions] = await Promise.all([
-    NoteModel.find({ userId, $or: [{ title: pattern }, { markdown: pattern }] }).sort({ updatedAt: -1 }).limit(limit).lean(),
-    TodoModel.find({ userId, $or: [{ title: pattern }, { description: pattern }] }).sort({ updatedAt: -1 }).limit(limit).lean(),
-    searchAgentSessions(userId, query, limit),
-  ]);
-  return {
-    notes: noteDocs.map((doc) => {
+  const pattern = query ? new RegExp(escapeRegex(query), "i") : null;
+
+  async function findNotes() {
+    const filter = pattern ? { userId, $or: [{ title: pattern }, { markdown: pattern }] } : { userId };
+    const docs = await NoteModel.find(filter).sort({ updatedAt: -1 }).limit(limit).lean();
+    return docs.map((doc) => {
       const note = toNoteView(doc as Record<string, unknown>);
-      return { kind: "note" as const, note, snippet: snippet(`${note.title}\n${note.markdown}`, query) };
-    }),
-    todos: todoDocs.map((doc) => {
+      const excerpt = query ? snippet(`${note.title}\n${note.markdown}`, query) : note.markdown.slice(0, 80);
+      return { kind: "note" as const, note, snippet: excerpt };
+    });
+  }
+
+  async function findTodos() {
+    const filter = pattern ? { userId, $or: [{ title: pattern }, { description: pattern }] } : { userId };
+    const docs = await TodoModel.find(filter).sort({ updatedAt: -1 }).limit(limit).lean();
+    return docs.map((doc) => {
       const todo = toTodoView(doc as Record<string, unknown>);
-      return { kind: "todo" as const, todo, snippet: snippet(`${todo.title}\n${todo.description}`, query) };
-    }),
-    conversations: sessions
-      .slice(0, limit)
-      .map((conversation) => ({ kind: "conversation" as const, conversation })),
+      const excerpt = query ? snippet(`${todo.title}\n${todo.description}`, query) : todo.description;
+      return { kind: "todo" as const, todo, snippet: excerpt };
+    });
+  }
+
+  async function findConversations() {
+    const sessions = await searchAgentSessions(userId, query, limit);
+    return sessions.slice(0, limit).map((conversation) => ({ kind: "conversation" as const, conversation }));
+  }
+
+  const [notes, todos, conversations] = await Promise.allSettled([findNotes(), findTodos(), findConversations()]);
+  const failedSources: SearchSource[] = [];
+  function hits<T>(source: SearchSource, result: PromiseSettledResult<T[]>): T[] {
+    if (result.status === "fulfilled") return result.value;
+    console.error(`[workos] search ${source} failed`, result.reason);
+    failedSources.push(source);
+    return [];
+  }
+
+  return {
+    notes: hits("notes", notes),
+    todos: hits("todos", todos),
+    conversations: hits("conversations", conversations),
+    failedSources,
   };
 }

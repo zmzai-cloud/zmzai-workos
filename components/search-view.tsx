@@ -6,12 +6,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Card, EmptyState, Icon, Input } from "@zmzai/theme";
 
 import { LatestRequest } from "@/lib/latest-request";
-import type { SearchResult } from "@/lib/domain/search";
+import type { SearchResult, SearchSource } from "@/lib/domain/search";
+
+const sourceLabels: Record<SearchSource, string> = { notes: "笔记", todos: "待办", conversations: "对话" };
 
 /** 全局搜索：真实笔记 / 待办 / 会话标题；空查询展示最近项。附带数据导出与恢复。 */
 export function SearchView({ initial }: { initial: SearchResult }) {
   const [query, setQuery] = useState("");
-  const [result, setResult] = useState<SearchResult>(initial);
+  const [recent, setRecent] = useState(initial);
+  const [matches, setMatches] = useState<SearchResult | null>(null);
   const [loading, setLoading] = useState(false);
   const requests = useRef(new LatestRequest());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -20,20 +23,21 @@ export function SearchView({ initial }: { initial: SearchResult }) {
 
   const runSearch = useCallback(async (value: string) => {
     if (timer.current) clearTimeout(timer.current);
-    if (!value.trim()) { requests.current.invalidate(); setResult(initial); setLoading(false); setError(""); return; }
     const ticket = requests.current.begin();
     setLoading(true); setError("");
     try {
       const response = await fetch(`/api/search?q=${encodeURIComponent(value)}`, { cache: "no-store", signal: ticket.signal });
       if (!response.ok) throw new Error("SEARCH_FAILED");
       const next = await response.json() as SearchResult;
-      if (requests.current.isCurrent(ticket)) setResult(next);
+      if (!requests.current.isCurrent(ticket)) return;
+      if (value.trim()) setMatches(next);
+      else setRecent(next);
     } catch {
-      if (requests.current.isCurrent(ticket)) setError("搜索暂时不可用，请重试。");
+      if (requests.current.isCurrent(ticket)) setError("搜索暂时不可用。");
     } finally {
       if (requests.current.isCurrent(ticket)) setLoading(false);
     }
-  }, [initial]);
+  }, []);
 
   useEffect(() => {
     if (query.trim()) timer.current = setTimeout(() => void runSearch(query), 350);
@@ -44,10 +48,14 @@ export function SearchView({ initial }: { initial: SearchResult }) {
   function changeQuery(value: string) {
     requests.current.invalidate(); setError(""); setLoading(Boolean(value.trim()));
     setQuery(value);
-    if (!value.trim()) setResult(initial);
+    setMatches(null);
   }
 
-  const total = result.notes.length + result.todos.length + result.conversations.length;
+  const hasQuery = Boolean(query.trim());
+  const result = hasQuery ? matches : recent;
+  const failedLabels = result?.failedSources.map((source) => sourceLabels[source]).join("、");
+  const message = error || (failedLabels ? `未能加载${failedLabels}结果。` : "");
+  const isEmpty = result && !result.notes.length && !result.todos.length && !result.conversations.length;
 
   return (
     <div className="max-w-3xl">
@@ -63,15 +71,15 @@ export function SearchView({ initial }: { initial: SearchResult }) {
         <Button type="submit" variant="secondary" disabled={loading}>搜索</Button>
       </form>
 
-      {error ? <p role="alert" className="mt-4 text-sm text-red-700">{error} <button type="button" onClick={() => void runSearch(query)} className="underline">重试</button></p> : null}
-      {!query.trim() ? <p className="mt-4 text-xs text-ink-3">最近的笔记、待办和对话</p> : null}
+      {message ? <p role="alert" className="mt-4 text-sm text-red-700">{message} <button type="button" disabled={loading} onClick={() => void runSearch(query)} className="underline">重试</button></p> : null}
+      {!hasQuery ? <p className="mt-4 text-xs text-ink-3">最近的笔记、待办和对话</p> : null}
       {loading ? <p role="status" className="mt-4 text-sm text-ink-3">搜索中…</p> : null}
 
-      {!loading && !error && total === 0 ? (
-        <EmptyState className="py-12" title={query ? `没有找到「${query.slice(0, 30)}」相关内容` : "还没有内容"} description={query ? "换个关键词试试；也可以先在对话或笔记里产生内容。" : "先去对话里聊点什么，或新建一篇笔记。"} />
+      {!loading && !message && isEmpty ? (
+        <EmptyState className="py-12" title={hasQuery ? `没有找到「${query.slice(0, 30)}」相关内容` : "还没有内容"} description={hasQuery ? "换个关键词试试；也可以先在对话或笔记里产生内容。" : "先去对话里聊点什么，或新建一篇笔记。"} />
       ) : null}
 
-      {!loading && result.notes.length > 0 ? (
+      {result && result.notes.length > 0 ? (
         <section className="mt-6" aria-label="笔记结果">
           <h2 className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-3">笔记 · {result.notes.length}</h2>
           <ul className="mt-2 space-y-2">
@@ -89,7 +97,7 @@ export function SearchView({ initial }: { initial: SearchResult }) {
         </section>
       ) : null}
 
-      {!loading && result.todos.length > 0 ? (
+      {result && result.todos.length > 0 ? (
         <section className="mt-6" aria-label="待办结果">
           <h2 className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-3">待办 · {result.todos.length}</h2>
           <ul className="mt-2 space-y-2">
@@ -107,7 +115,7 @@ export function SearchView({ initial }: { initial: SearchResult }) {
         </section>
       ) : null}
 
-      {!loading && result.conversations.length > 0 ? (
+      {result && result.conversations.length > 0 ? (
         <section className="mt-6" aria-label="对话结果">
           <h2 className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-3">对话 · {result.conversations.length}</h2>
           <ul className="mt-2 space-y-2">

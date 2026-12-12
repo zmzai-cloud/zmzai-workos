@@ -10,9 +10,12 @@ export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const query = new URL(request.url).searchParams.get("q") ?? "";
-  const result = await searchWorkspace(user.id, query).catch((error) => {
+  const headers = { "cache-control": "no-store" };
+  try {
+    const result = await searchWorkspace(user.id, query);
+    return NextResponse.json(result, { headers });
+  } catch (error) {
     console.error("[workos] search failed", error);
-    return { notes: [], todos: [], conversations: [] };
-  });
-  return NextResponse.json(result, { headers: { "cache-control": "no-store" } });
+    return NextResponse.json({ error: "SEARCH_FAILED" }, { status: 500, headers });
+  }
 }

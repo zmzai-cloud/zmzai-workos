@@ -4,16 +4,16 @@ import { PageHeader } from "@zmzai/theme";
 import { getCurrentUser } from "@/lib/auth/session";
 import { WorkosShell } from "@/components/workos-shell";
 import { SearchView } from "@/components/search-view";
-import { searchWorkspace } from "@/lib/domain/search";
+import { searchWorkspace, type SearchResult } from "@/lib/domain/search";
 
 export const dynamic = "force-dynamic";
 
 export default async function SearchPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  const initial = await searchWorkspace(user.id, "").catch((error) => {
+  const initial = await searchWorkspace(user.id, "").catch((error): SearchResult => {
     console.error("[workos] search initial failed", error);
-    return { notes: [], todos: [], conversations: [] };
+    return { notes: [], todos: [], conversations: [], failedSources: ["notes", "todos", "conversations"] };
   });
   return (
     <WorkosShell userName={user.name} email={user.email}>
