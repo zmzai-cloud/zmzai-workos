@@ -401,7 +401,7 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
 
   const fetchTasks = useCallback(() => json<{ tasks: TaskListItem[] }>("/api/tasks"), []);
 
-  const fetchTask = useCallback((id: string) => json<TaskDetail>(`/api/tasks/${encodeURIComponent(id)}`), []);
+  const fetchTask = useCallback((id: string) => json<TaskDetail>(`/api/tasks/${encodeURIComponent(id)}?view=workbench`), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -433,10 +433,24 @@ export function TaskWorkbench({ taskId: routeTaskId, sessionId: routeSessionId }
   useEffect(() => {
     if (!taskId) return;
     let cancelled = false;
-    void fetchTask(taskId).then((result) => { if (!cancelled) setTaskDetail(result); }).catch((error: unknown) => { if (!cancelled) setTaskError(error instanceof Error ? error.message : "无法加载任务详情"); });
-    const timer = window.setInterval(() => void fetchTask(taskId).then((result) => { if (!cancelled) setTaskDetail(result); }).catch(() => undefined), 2500);
-    return () => { cancelled = true; window.clearInterval(timer); };
-  }, [fetchTask, taskId]);
+    let timer: number;
+    async function refresh(id: string) {
+      try {
+        const result = await fetchTask(id);
+        if (cancelled) return;
+        setTaskDetail(result);
+        setTaskError(null);
+        const running = ["created", "running", "waiting_approval"].includes(result.runs[0]?.status);
+        timer = window.setTimeout(() => void refresh(id), running ? 2500 : 15000);
+      } catch (error) {
+        if (cancelled) return;
+        setTaskError(error instanceof Error ? error.message : "无法加载任务详情");
+        timer = window.setTimeout(() => void refresh(id), 5000);
+      }
+    }
+    void refresh(taskId);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [fetchTask, taskId, live.status]);
 
   useEffect(() => {
     const element = scrollRef.current;

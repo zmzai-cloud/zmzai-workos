@@ -22,6 +22,7 @@ export type SessionSnapshot = {
   session: SessionInfo;
   messages: MessageWithParts[];
   events?: PersistedProductEvent[];
+  lastSeq?: number;
 };
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -41,7 +42,7 @@ export const sessionApi = {
       headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
       body: JSON.stringify(input),
     }),
-  getSession: (sessionId: string) => requestJson<SessionSnapshot>(`/api/quill/sessions/${encodeURIComponent(sessionId)}`),
+  getSession: (sessionId: string, signal?: AbortSignal) => requestJson<SessionSnapshot>(`/api/quill/sessions/${encodeURIComponent(sessionId)}?view=workbench`, { signal }),
   prompt: (sessionId: string, input: { text: string; images?: Array<{ url: string; mediaType: string }> }) =>
     requestJson<{ accepted: boolean; queued: boolean }>(`/api/quill/sessions/${encodeURIComponent(sessionId)}/prompt`, {
       method: "POST",
@@ -179,36 +180,42 @@ export function useProductSession(sessionId: string | null) {
   useEffect(() => {
     if (!sessionId) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
     lastSeqRef.current = 0;
     // Reset + load asynchronously so the effect body stays free of setState.
     queueMicrotask(() => {
       if (cancelled) return;
       setLoading(true);
+      setLoadError(null);
+      setSnapshot(null);
       setLive(initialLive);
     });
     void sessionApi
-      .getSession(sessionId)
+      .getSession(sessionId, controller.signal)
       .then((result) => {
         if (cancelled) return;
         setSnapshot(result);
         // The snapshot already contains every event up to this sequence. Start
         // SSE after it, otherwise the durable history is folded twice.
-        lastSeqRef.current = latestProductEventSeq(result.events);
+        lastSeqRef.current = result.lastSeq ?? latestProductEventSeq(result.events);
         setLive(liveFromEvents(result.events));
         setLoading(false);
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
-        setLoadError(cause instanceof Error ? cause.message : "无法加载会话");
+        setLoadError(controller.signal.aborted ? "会话加载超时，请重新加载" : cause instanceof Error ? cause.message : "无法加载会话");
         setLoading(false);
-      });
+      }).finally(() => window.clearTimeout(timeout));
     return () => {
       cancelled = true;
+      window.clearTimeout(timeout);
+      controller.abort();
     };
   }, [sessionId]);
 
   useEffect(() => {
-    if (!sessionId || !snapshot) return;
+    if (!sessionId || snapshot?.session.id !== sessionId) return;
     close();
     const source = new EventSource(`/api/quill/sessions/${encodeURIComponent(sessionId)}/events?since=${lastSeqRef.current}`);
     sourceRef.current = source;
@@ -221,7 +228,10 @@ export function useProductSession(sessionId: string | null) {
       } catch {
         return;
       }
-      if (typeof frame._seq === "number") lastSeqRef.current = Math.max(lastSeqRef.current, frame._seq);
+      if (typeof frame._seq === "number") {
+        if (frame._seq <= lastSeqRef.current) return;
+        lastSeqRef.current = frame._seq;
+      }
       const type = raw.type as string;
 
       setSnapshot((current) => (current ? { ...current, messages: applyEventToMessages(current.messages, { type, data: frame }) } : current));
@@ -281,5 +291,6 @@ export function useProductSession(sessionId: string | null) {
     return close;
   }, [sessionId, snapshot?.session.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { snapshot, live, loading, loadError, setSnapshot };
+  const current = snapshot?.session.id === sessionId ? snapshot : null;
+  return { snapshot: current, live, loading, loadError: sessionId ? loadError : null, setSnapshot };
 }

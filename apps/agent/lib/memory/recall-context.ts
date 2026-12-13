@@ -5,7 +5,7 @@ import { getMemoryProvider, isMemoryConfigured, type MemoryProvider, type Memory
 
 export type MemoryRecallReceipt = {
   bankId: string;
-  status: "hit" | "empty" | "unavailable" | "disabled";
+  status: "hit" | "empty" | "skipped" | "unavailable" | "disabled";
   hits: Array<{ memoryId?: string; text: string }>;
   usedHitCount?: number;
 };

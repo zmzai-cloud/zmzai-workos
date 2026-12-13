@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { preserveReplaySnapshot, toInitialMessages } from "./conversation-history";
+import { preserveReplaySnapshot, streamProgress, toInitialMessages } from "./conversation-history";
 import type { AgentConversationDetail } from "./agent-client";
 import type { WorkosChatMessage } from "./agent-chat-transport";
 
@@ -180,5 +180,13 @@ describe("toInitialMessages 轮分组", () => {
     expect(out.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
     const lastRound = out[3]!;
     expect(lastRound.parts.map((p) => p.type)).toEqual(["tool-workos_read_note", "text", "tool-workos_update_note", "text", "tool-task_deliver", "text"]);
+  });
+});
+
+describe("streamProgress", () => {
+  it("communicates the wait before the first token and after a tool, then yields to streaming text", () => {
+    expect(streamProgress({ id: "u", role: "user", parts: [] })).toBe("正在准备回复…");
+    expect(streamProgress({ id: "a", role: "assistant", parts: [{ type: "tool-workos_search", toolCallId: "c", state: "output-available", input: {}, output: {} }] })).toBe("正在整理工具结果…");
+    expect(streamProgress({ id: "a", role: "assistant", parts: [{ type: "text", text: "新回复" }] })).toBeNull();
   });
 });

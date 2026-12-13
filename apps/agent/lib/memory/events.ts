@@ -7,6 +7,7 @@ const hitSchema = z.strictObject({ memoryId: z.string().optional(), text: z.stri
 const memoryEventSchemas = {
   "memory.recall_succeeded": z.strictObject({ hits: z.array(hitSchema), usedHitCount: z.number().int().min(0).optional() }),
   "memory.recall_unavailable": z.strictObject({}),
+  "memory.recall_skipped": z.strictObject({}),
   "memory.recall_disabled": z.strictObject({}),
   "memory.retention_pending": z.strictObject({}),
   "memory.retention_succeeded": z.strictObject({}),
@@ -72,6 +73,8 @@ export async function recordMemoryEvent(input: {
     const usedHitCount = payload.usedHitCount ?? payload.hits?.length ?? 0;
     if (usedHitCount < hits.length) throw new Error("INVALID_MEMORY_EVENT: usedHitCount");
     change = { kind: "recall", status: usedHitCount > 0 ? "hit" : "empty", hits, usedHitCount };
+  } else if (type === "memory.recall_skipped") {
+    change = { kind: "recall", status: "skipped", hits: [], usedHitCount: 0 };
   } else if (type === "memory.recall_unavailable" || type === "memory.recall_disabled") {
     change = { kind: "recall", status: type === "memory.recall_disabled" ? "disabled" : "unavailable", hits: [], usedHitCount: 0 };
   } else {

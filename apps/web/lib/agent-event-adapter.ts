@@ -81,7 +81,7 @@ export function agentEventsToUIMessageStreamResponse(upstream: Response, runMess
       }
     },
   });
-  return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" } });
+  return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store, no-transform", connection: "keep-alive", "x-accel-buffering": "no" } });
 }
 
 function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame) => UIMessageChunk[]; isTerminal: () => boolean } {
@@ -95,6 +95,17 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
   const reasoningParts = new Set<string>();
   /** callId → 已宣告状态（去重 + title 变更重发）。 */
   const toolCalls = new Map<string, { status: string; title?: string }>();
+  let openText: string | null = null;
+  function closeText(out: UIMessageChunk[]) {
+    if (openText !== null) out.push({ type: "text-end", id: openText });
+    openText = null;
+  }
+  function beginText(id: string, out: UIMessageChunk[]) {
+    if (openText === id) return;
+    closeText(out);
+    out.push({ type: "text-start", id });
+    openText = id;
+  }
   let started = false;
   let terminal = false;
   let aborted = false;
@@ -121,15 +132,16 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
       out.push({ type: "tool-input-start", toolCallId: callId, toolName: tool, ...(title ? { title } : {}) });
       out.push({ type: "tool-input-available", toolCallId: callId, toolName: tool, input: state.input, ...(title ? { title } : {}) });
       toolCalls.set(callId, { status, title });
-      return;
+      if (status !== "completed" && status !== "error") return;
     }
+    if (known?.status === status && (status === "completed" || status === "error")) return;
     if (status === "completed") {
       out.push({ type: "tool-output-available", toolCallId: callId, output: { text: String(state.output ?? ""), ...(title ? { title } : {}), ...(state.metadata ? { metadata: state.metadata } : {}) } });
       toolCalls.set(callId, { status, title });
     } else if (status === "error") {
       out.push({ type: "tool-output-error", toolCallId: callId, errorText: String(state.error ?? "工具执行失败") });
       toolCalls.set(callId, { status, title });
-    } else if (title !== known.title) {
+    } else if (title !== known?.title) {
       // 运行中 title 进展（如 bash 的实时摘要）：重发 available 即原地更新
       out.push({ type: "tool-input-available", toolCallId: callId, toolName: tool, input: state.input, title });
       toolCalls.set(callId, { status, title });
@@ -163,7 +175,7 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
           const partId = String(part.id ?? "");
           const text = typeof part.text === "string" ? part.text : "";
           const seen = sentChars.get(partId);
-          if (seen === undefined) out.push({ type: "text-start", id: partId });
+          if (seen === undefined || text.length > seen) beginText(partId, out);
           const already = seen ?? 0;
           // 建档即登记（哪怕空文本），否则后续 delta 分支会再补发一次 text-start，
           // Chat 侧对同 id 不去重——正文会出现两个 part。
@@ -173,11 +185,13 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
           reasoningParts.add(String(part.id ?? ""));
         } else if (type === "tool" && part) {
           beginMessage(out);
+          // Legacy streams can continue the same text ID after a tool.
           mapToolPart(part, out);
         } else if (type === "step-start") {
           beginMessage(out);
           out.push({ type: "start-step" });
         } else if (type === "step-finish") {
+          closeText(out);
           out.push({ type: "finish-step" });
         }
         break; // subtask/image/file/compaction：WorkOS 暂不渲染
@@ -188,15 +202,13 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
         const messageId = typeof data.messageId === "string" ? data.messageId : "";
         if (!partId || !delta || reasoningParts.has(partId) || userMessageIds.has(messageId)) break;
         beginMessage(out);
-        if (!sentChars.has(partId)) {
-          out.push({ type: "text-start", id: partId });
-          sentChars.set(partId, 0);
-        }
+        beginText(partId, out);
         out.push({ type: "text-delta", id: partId, delta });
         sentChars.set(partId, (sentChars.get(partId) ?? 0) + delta.length);
         break;
       }
       case "session.status": {
+        if (data.status === "idle") closeText(out);
         out.push(transient("data-run", { seq: frame.seq, status: aborted && data.status === "idle" ? "cancelled" : String(data.status ?? "") }));
         if (data.status === "idle") {
           out.push({ type: "finish", finishReason: "stop" });
@@ -205,6 +217,7 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
         break;
       }
       case "session.error": {
+        closeText(out);
         out.push(transient("data-run", { seq: frame.seq, status: "failed", error: { name: String(data.name ?? ""), message: String(data.message ?? "") } }));
         out.push({ type: "finish", finishReason: "error" });
         terminal = true;

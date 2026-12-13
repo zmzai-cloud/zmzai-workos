@@ -16,7 +16,7 @@ import { NoteEditor } from "@/components/note-editor";
 import { isDomainUpdate, WorkosApproval } from "@/components/workos-approval";
 import { CloudMascot, type CloudMascotState } from "@/components/cloud-mascot";
 import { createAgentChatTransport, type WorkosChatMessage, type WorkosChatPart, type WorkosPermissionEvent, type WorkosRunStatus } from "@/lib/agent-chat-transport";
-import { conversationPartsToUIMessageParts, preserveReplaySnapshot, toInitialMessages } from "@/lib/conversation-history";
+import { conversationPartsToUIMessageParts, preserveReplaySnapshot, streamProgress, toInitialMessages } from "@/lib/conversation-history";
 
 export type ConversationOutcomes = { notes: NoteView[]; todos: TodoView[] };
 
@@ -415,6 +415,8 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
     : approvalList.length > 0 || sideRun?.status === "waiting_permission" ? "waiting_approval"
     : sideRun?.status === "waiting_input" ? "waiting_input"
     : runActive ? "running" : latest?.status ?? "";
+  const progress = runActive && badgeStatus === "running" && !stopping
+    ? streamProgress(displayedMessages.at(-1)) : null;
   const runFailed = badgeStatus === "failed" || (!!sideRun?.error && !runActive);
 
   // 小云状态与真实运行绑定：运行中思考；成功后短暂完成态；其余陪伴。
@@ -470,6 +472,7 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
               </li>
             ))}
           </ol>
+          {progress && <p role="status" className="mt-3 text-sm text-ink-3">{progress}</p>}
 
           {approvalList.length > 0 ? (
             <div ref={approvalsRef} id="pending-approvals" role="region" tabIndex={-1} className="mt-5 space-y-3" aria-label="待确认动作">

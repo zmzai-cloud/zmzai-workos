@@ -40,9 +40,9 @@ describe("memory attempt start", () => {
     const hook = createMemoryRetainHook();
     const end = (text: string) => hook.onRunEnd!({ sessionId: session.id, workspaceId: session.workspaceId, agent: "default", ok: true, aborted: false, newMessages: [{ role: "user", text }] });
 
-    expect(await memoryContextForAttempt(session, "first", true)).toBe("memory context");
+    expect(await memoryContextForAttempt(session, "上次的决定", true)).toBe("memory context");
     await end("first");
-    expect(await memoryContextForAttempt(session, "queued follow-up", true)).toBe("memory context");
+    expect(await memoryContextForAttempt(session, "沿用上次的结论", true)).toBe("memory context");
     await end("queued follow-up");
     await vi.waitFor(() => expect(mocks.retainWithOutcome).toHaveBeenCalledTimes(2));
     expect(mocks.retainWithOutcome.mock.calls.map(([call]) => JSON.parse(call.context).runId)).toEqual(["run_1", "run_2"]);
@@ -51,7 +51,7 @@ describe("memory attempt start", () => {
   });
 
   it("keeps session-only mode best effort without creating a product Run", async () => {
-    expect(await memoryContextForAttempt(session, "local prompt", false)).toBe("memory context");
+    expect(await memoryContextForAttempt(session, "previous work", false)).toBe("memory context");
     expect(takeMemoryAttempt(session.id)).toBeNull();
     expect(mocks.ensureRunForQueuedPrompt).not.toHaveBeenCalled();
   });
@@ -76,7 +76,7 @@ describe("memory attempt start", () => {
       mocks.recallMemoryContext.mockImplementationOnce(async (_session, _text, _provider, onReceipt) => {
         await onReceipt({ bankId: "ws_1", status, hits: [] });
       });
-      await memoryContextForAttempt(session, "q", true);
+      await memoryContextForAttempt(session, "上次的偏好", true);
     }
     expect(mocks.recordMemoryEvent.mock.calls.map(([call]) => call.type)).toEqual([
       "memory.recall_succeeded", "memory.recall_unavailable", "memory.recall_disabled",
@@ -90,8 +90,8 @@ describe("memory attempt start", () => {
     mocks.recallMemoryContext.mockImplementation(async (_session, _text, _provider, onReceipt) => {
       await onReceipt({ bankId: "ws_1", status: "empty", hits: [] });
     });
-    await memoryContextForAttempt(session, "first", true);
-    await memoryContextForAttempt(session, "queued", true);
+    await memoryContextForAttempt(session, "上次的决定", true);
+    await memoryContextForAttempt(session, "沿用之前的约定", true);
     expect(mocks.recordMemoryEvent.mock.calls.map(([call]) => call.runId)).toEqual(["run_1", "run_2"]);
   });
 
@@ -102,6 +102,18 @@ describe("memory attempt start", () => {
       await onReceipt({ bankId: "ws_1", status: "hit", hits: [{ text: "fact" }] });
       return "memory context";
     });
-    await expect(memoryContextForAttempt(session, "q", true)).resolves.toBe("memory context");
+    await expect(memoryContextForAttempt(session, "上次的偏好", true)).resolves.toBe("memory context");
   });
+});
+
+it.each(["你好", "继续", "请分析这张截图", "hello", "把这段话翻译成中文"])("skips automatic recall for %s but keeps the run binding", async text => {
+  mocks.ensureRunForQueuedPrompt.mockResolvedValue({ runId: "run_1" });
+  expect(await memoryContextForAttempt(session, text, true)).toBeUndefined();
+  expect(mocks.recallMemoryContext).not.toHaveBeenCalled();
+  expect(mocks.recordMemoryEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "memory.recall_skipped", runId: "run_1" }));
+  expect(takeMemoryAttempt(session.id)).toBe("run_1");
+});
+it.each(["上次决定用什么？", "沿用我的偏好", "What did we decide last time?"])("recalls workspace history for %s", async text => {
+  mocks.ensureRunForQueuedPrompt.mockResolvedValue({ runId: "run_1" });
+  expect(await memoryContextForAttempt(session, text, true)).toBe("memory context");
 });

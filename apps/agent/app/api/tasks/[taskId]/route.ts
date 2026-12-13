@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 const updateSchema = z.object({ projectId: z.string().trim().max(80).nullable() }).strict();
 
-export async function GET(_: Request, context: { params: Promise<{ taskId: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ taskId: string }> }) {
   const user = await getCurrentUser();
   if (!user) return unauthenticated();
   const { taskId } = await context.params;
@@ -28,8 +28,10 @@ export async function GET(_: Request, context: { params: Promise<{ taskId: strin
   const runs = await RunModel.find({ taskId }).sort({ createdAt: -1 }).limit(50).lean();
   const sessionId = runs[0]?.sessionId;
   const session = sessionId ? await defaultStore.getSession(sessionId) : null;
-  const messages = sessionId ? await defaultStore.getMessages(sessionId) : [];
-  const events = sessionId ? await readProductEvents(sessionId, 0, 5_000) : [];
+  // The workbench loads the transcript separately once, then subscribes to SSE.
+  const includeHistory = new URL(request.url).searchParams.get("view") !== "workbench";
+  const messages = !includeHistory ? undefined : sessionId ? await defaultStore.getMessages(sessionId) : [];
+  const events = !includeHistory ? undefined : sessionId ? await readProductEvents(sessionId, 0, 5_000) : [];
   const [approvals, grants, subagents] = await Promise.all([
     ApprovalRequestModel.find({ taskId }).sort({ createdAt: -1 }).lean(),
     ApprovalGrantModel.find({ taskId, revokedAt: null, expiresAt: { $gt: new Date() } }).sort({ expiresAt: 1 }).lean(),

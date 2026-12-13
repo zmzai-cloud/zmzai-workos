@@ -112,3 +112,15 @@ describe("agent-event-adapter", () => {
     expect(chunks.at(-1)).toEqual({ type: "finish", finishReason: "stop" });
   });
 });
+
+it("closes each streamed text part at the next text ID or completion", async () => {
+  const response = agentEventsToUIMessageStreamResponse(sse(
+    { event: "message.part.updated", seq: 1, data: { part: { ...textPart, text: "开始" } } },
+    { event: "message.part.updated", seq: 2, data: { part: { type: "tool", tool: "workos_search", callId: "c", state: { status: "completed", input: {}, output: "OK" } } } },
+    { event: "message.part.updated", seq: 3, data: { part: { ...textPart, id: "p2", text: "结束" } } },
+    { event: "session.status", seq: 4, data: { status: "idle" } },
+  ), "run_1");
+  const chunks = await readChunks(response);
+  expect(chunks.map(c => c.type)).toEqual(["start", "text-start", "text-delta", "tool-input-start", "tool-input-available", "tool-output-available", "text-end", "text-start", "text-delta", "text-end", "data-run", "finish"]);
+  expect(response.headers.get("cache-control")).toContain("no-transform");
+});

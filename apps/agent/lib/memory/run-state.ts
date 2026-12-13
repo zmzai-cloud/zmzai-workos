@@ -9,7 +9,7 @@ export type MemoryRunState = {
   sessionId: string;
   bankId: string;
   recall: {
-    status: "pending" | "hit" | "empty" | "unavailable" | "disabled";
+    status: "pending" | "hit" | "empty" | "skipped" | "unavailable" | "disabled";
     hits: MemoryHitPreview[];
     usedHitCount: number;
     observedAt: string | null;

@@ -10,6 +10,7 @@ describe("memoryView", () => {
   it.each([
     ["hit", "本轮参考了过往记忆 · 1 条"],
     ["empty", "这轮没有找到相关记忆"],
+    ["skipped", "本轮未预先检索记忆"],
     ["unavailable", "记忆暂不可用，本轮对话仍可继续"],
     ["disabled", "记忆未启用"],
   ])("maps recall %s", (status, label) => {

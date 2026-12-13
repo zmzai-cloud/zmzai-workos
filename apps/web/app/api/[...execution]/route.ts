@@ -49,6 +49,9 @@ async function forward(request: NextRequest) {
     if (/^(text\/html|image\/svg\+xml|application\/xhtml\+xml)/i.test(output.get("content-type") || "")) {
       output.append("content-security-policy", "sandbox allow-scripts");
     }
+    if (output.get("content-type")?.startsWith("text/event-stream")) {
+      output.set("cache-control", "private, no-store, no-transform");
+    }
     if (pathname === "/api/quill/logout") {
       for (const value of upstream.headers.getSetCookie()) output.append("set-cookie", value);
     }

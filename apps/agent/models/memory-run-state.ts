@@ -11,7 +11,7 @@ const memoryRunStateSchema = new Schema(
     sessionId: { type: String, required: true, immutable: true },
     bankId: { type: String, required: true, immutable: true },
     recall: {
-      status: { type: String, required: true, enum: ["pending", "hit", "empty", "unavailable", "disabled"], default: "pending" },
+      status: { type: String, required: true, enum: ["pending", "hit", "empty", "skipped", "unavailable", "disabled"], default: "pending" },
       hits: { type: [hitSchema], default: [] },
       usedHitCount: { type: Number, min: 0, default: 0 },
       observedAt: { type: Date, default: null },

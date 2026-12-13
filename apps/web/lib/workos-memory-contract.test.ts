@@ -76,7 +76,7 @@ describe("Agent → WorkOS memory contract", () => {
   it("活跃 Run 经 stream 路由以 fromRunStart 重放，记忆事件以 transient data part 透传，刷新后 unknown 不被迟到的 pending 覆盖", async () => {
     const response = await readStream(new Request(`https://workos.test/api/conversations/${sessionId}/stream`), context);
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe("no-store, no-transform");
     const body = await response.text();
     const memoryChunk = body.split("\n\n").filter((block) => block.includes('"data-memory"'))[0];
     expect(memoryChunk).toContain('"kind":"retention_unknown"');

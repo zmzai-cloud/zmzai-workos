@@ -18,6 +18,7 @@ export function memoryView(receipt: MemoryReceipt | null) {
   const hits = (recall?.hits ?? []).slice(0, 8).map(hit => ({ ...hit, text: Array.from(hit.text).slice(0, 240).join("") }));
   const count = recall?.usedHitCount ?? hits.length;
   const recallLabel = recall?.status === "hit" ? `本轮参考了过往记忆 · ${count} 条` : ({
+    skipped: "本轮未预先检索记忆",
     empty: "这轮没有找到相关记忆",
     unavailable: "记忆暂不可用，本轮对话仍可继续",
     disabled: "记忆未启用",

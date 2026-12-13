@@ -5,18 +5,17 @@ import { sessionApi } from "./use-product-session";
 export async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 15_000);
-  let response: Response;
   try {
-    response = await fetch(url, { ...init, cache: "no-store", signal: init?.signal ?? controller.signal });
+    const response = await fetch(url, { ...init, cache: "no-store", signal: init?.signal ?? controller.signal });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || body === null) throw new Error(typeof body?.error === "string" ? body.error : "请求失败，请稍后重试");
+    return body as T;
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "AbortError") throw new Error("请求超时，请检查服务和登录状态后重试");
     throw cause;
   } finally {
     window.clearTimeout(timeout);
   }
-  const body = (await response.json().catch(() => null)) as { error?: string } | T | null;
-  if (!response.ok) throw new Error(body && typeof body === "object" && body !== null && "error" in body ? String(body.error) : "请求失败，请稍后重试");
-  return body as T;
 }
 
 export function isImageFile(file: File): boolean {

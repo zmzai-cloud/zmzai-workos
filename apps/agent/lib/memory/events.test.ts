@@ -105,3 +105,8 @@ it("does not expose a higher seq while an earlier event insert is delayed", asyn
   expect(vi.mocked(ProductSeqModel.findOneAndUpdate).mock.calls[0]?.[2]).toHaveProperty("session");
   expect(vi.mocked(ProductEventModel.create).mock.calls[0]?.[1]).toHaveProperty("session");
 });
+
+it("records skipped recall separately from a search with no hits", async () => {
+  await recordMemoryEvent({ runId: "run_1", sessionId: "ses_1", bankId: "ws_1", type: "memory.recall_skipped", payload: {} });
+  expect(mocks.records[0].data).toMatchObject({ status: "skipped", hitCount: 0 });
+});

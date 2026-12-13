@@ -17,8 +17,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ses
   const session = await defaultStore.getSession(sessionId);
   if (!session || (session.userId !== user.id && !(await getSessionProjectAccess(sessionId, user.id)))) return new Response("SESSION_NOT_FOUND", { status: 404 });
 
-  const sinceParam = request.nextUrl.searchParams.get("since");
-  const sinceSeq = sinceParam ? Number.parseInt(sinceParam, 10) : 0;
+  // EventSource keeps the original URL on reconnect and sends its newer cursor in a header.
+  const cursor = (raw: string | null) => raw && /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : 0;
+  const sinceSeq = Math.max(cursor(request.nextUrl.searchParams.get("since")), cursor(request.headers.get("last-event-id")));
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ses
         }
       };
       try {
-        for await (const event of subscribeProductEvents(sessionId, { sinceSeq: Number.isNaN(sinceSeq) ? 0 : sinceSeq, signal: request.signal })) {
+        for await (const event of subscribeProductEvents(sessionId, { sinceSeq, signal: request.signal })) {
           send(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify({ ...event.data, _seq: event.seq, _at: event.at })}\n\n`);
         }
       } catch {
@@ -49,7 +50,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ses
   return new Response(stream, {
     headers: {
       "content-type": "text/event-stream",
-      "cache-control": "no-store",
+      "cache-control": "no-store, no-transform",
       connection: "keep-alive",
       "x-accel-buffering": "no",
     },

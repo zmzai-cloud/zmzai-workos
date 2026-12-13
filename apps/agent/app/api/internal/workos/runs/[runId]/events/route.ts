@@ -67,5 +67,5 @@ export async function GET(request: NextRequest, context: { params: Promise<{ run
     },
     cancel() { abort.abort(); request.signal.removeEventListener("abort", onAbort); },
   });
-  return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" } });
+  return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store, no-transform", connection: "keep-alive", "x-accel-buffering": "no" } });
 }

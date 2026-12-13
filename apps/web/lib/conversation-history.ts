@@ -1,6 +1,16 @@
 import type { AgentConversationDetail, AgentConversationPart } from "./agent-client";
 import type { WorkosChatMessage, WorkosChatPart } from "./agent-chat-transport";
 
+export function streamProgress(last?: WorkosChatMessage): string | null {
+  if (!last || last.role === "user") return "正在准备回复…";
+  const part = last.parts.at(-1);
+  if (!part || (part.type === "text" && !part.text)) return "正在准备回复…";
+  if ("toolCallId" in part && (part.state === "output-available" || part.state === "output-error")) {
+    return "正在整理工具结果…";
+  }
+  return null;
+}
+
 /** 历史 → UIMessage：**按轮分组**——一轮用户消息到下一条用户消息之间的所有
  *  assistant 消息（早期会话 每个工具间隔都是独立消息）合并为
  *  一条 UIMessage，parts 顺序拼接。直播时一轮 Run 由适配器折成一条消息
