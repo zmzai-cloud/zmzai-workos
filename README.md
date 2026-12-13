@@ -25,4 +25,8 @@
 
 若需回退，先在执行服务恢复旧站页面，再回退 Web。合并前最后一对版本为 Agent `d3ab42f` 和 Web `0a83631`。恢复时使用各自已验证的服务产物，不能交叉覆盖。核验旧任务链接、分享页、登录、API 与正在运行的任务。此次整合无数据库迁移。
 
-旧仓库的引擎设计与 DSH 迁移分支独立保留，不随产品合并切换生产引擎。
+## WorkOS 对话引擎
+
+WorkOS 对话通过 Agent 调用独立的 DeepSeek Harness (DSH) worker。执行和研究任务保留现有路径。对话中断时保留已保存的内容，不自动转交其他引擎。
+
+本地需另备 Node 24。在 apps/agent 下使用 Node 24 执行 `npm ci --omit=dev --prefix workers/workos-dsh`，将 `WORKOS_DSH_NODE` 设为该 Node 24 可执行文件的绝对路径。Agent 主进程仍用 Node 22。发布时仅 Agent 产物携带 worker、依赖与 Node 24。配置和验证见 [Agent 说明](apps/agent/README.md)。
