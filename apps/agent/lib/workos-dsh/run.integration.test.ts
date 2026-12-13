@@ -107,7 +107,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
   const mongo = await connectMongo();
   try {
     expect(mongo.connection.name).toBe(dbName);
-    await WorkspaceModel.create({ workspaceId, userId, name: "WorkOS", defaultModel: "deepseek-v4-flash", prompt: "测试指令" });
+    await WorkspaceModel.create({ workspaceId, userId, name: "WorkOS", defaultModel: "glm-5.3", prompt: "测试指令" });
     const goal = { workspaceId, goal: "修改笔记" };
     const [first, concurrent] = await Promise.all([create(request(goal)), create(request(goal))]);
     expect(first.status).toBe(202);
@@ -148,7 +148,10 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     await terminal(runId, "succeeded");
     expect(await WorkspaceBudgetPolicyModel.findOne({ workspaceId }).lean()).toMatchObject({ reservedRuns: 0 });
     expect(actions).toEqual([expect.objectContaining({ runId, sessionId, workspaceId, userId, expectedRevision: 1, type: "update_note" })]);
-    await WorkspaceModel.updateOne({ workspaceId }, { $set: { prompt: "第二轮指令" } });
+    expect(requests[0]).not.toHaveProperty("reasoning_effort");
+    expect(requests[1].messages.at(-1)?.role).toBe("tool");
+    expect(requests[1]).toMatchObject({ model: "glm-5.3", reasoning_effort: "minimal" });
+    await WorkspaceModel.updateOne({ workspaceId }, { $set: { prompt: "第二轮指令", defaultModel: "deepseek-v4-flash" } });
     const competing = await Promise.all([follow(), follow()]);
     expect(competing.map(r => r.status).sort()).toEqual([202, 409]);
     const second = await competing.find(r => r.status === 202)!.json();
@@ -159,6 +162,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     expect(requests[2].messages[0].content).toContain("第二轮指令");
     expect(requests[2].messages.map(m => m.role)).toEqual(["system", "user", "assistant", "tool", "assistant", "user"]);
     expect(requests[2]).toMatchObject({ userId, taskRunId: second.runId, model: "deepseek-v4-flash" });
+    expect(requests[3]).not.toHaveProperty("reasoning_effort");
     const messages = await mongoSessionStore.getMessages(sessionId);
     expect(messages).toHaveLength(4);
     expect(messages[1].info).toMatchObject({ tokens: { input: 20, output: 6 } });

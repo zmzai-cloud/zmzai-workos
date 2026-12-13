@@ -125,7 +125,7 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
       await runWorker({
         run, transcript, signal, assertActive, initialized, history,
         prompt: repeat ? "请重新回答以下问题，仅提供回复，不得执行修改或声称已重复操作。\n" + prompt : prompt,
-        model: ws.defaultModel, steps: ws.steps,
+        model: ws.defaultModel, steps: ws.steps, mode,
         instructions: [
           instructions, memory,
           task && "先用 glob 查看任务文件，读取所需资料。仅使用已注册工具。交付网页前运行 qa-check，不得编造下载链接。",

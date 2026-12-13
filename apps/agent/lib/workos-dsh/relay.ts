@@ -5,7 +5,7 @@ import { Writable } from "node:stream";
 import { z } from "zod";
 
 import { getServerEnvironment } from "@/config/env";
-import { relayAgentContractVersion } from "@/lib/internal-contracts";
+import { relayAgentChatRequestSchema, relayAgentContractVersion } from "@/lib/internal-contracts";
 
 const completion = z.object({
   messages: z.array(z.object({
@@ -16,7 +16,7 @@ const completion = z.object({
   tool_choice: z.unknown().optional(),
   max_tokens: z.number().int().positive().optional(),
   max_completion_tokens: z.number().int().positive().optional(),
-  reasoning_effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+  reasoning_effort: relayAgentChatRequestSchema.shape.reasoning_effort,
 });
 
 async function readCompletion(req: IncomingMessage) {
@@ -34,6 +34,7 @@ async function readCompletion(req: IncomingMessage) {
 // Relay credential. Never trust the worker to supply billing identity or model.
 export async function openRelay(input: {
   userId: string; runId: string; model: string; instructions: string;
+  mode: "conversation" | "execution" | "research";
   steps: number; signal: AbortSignal; assertActive: () => Promise<void>;
 }) {
   const env = getServerEnvironment();
@@ -64,6 +65,9 @@ export async function openRelay(input: {
         if (messages[0]?.role === "system") messages[0].content = input.instructions + "\n\n" + (messages[0].content ?? "");
         else messages.unshift({ role: "system", content: input.instructions });
       }
+      // GLM's Z.ai channel treats even "low" as thinking enabled. Only
+      // shorten the continuation immediately following a tool result.
+      const quickReply = input.mode === "conversation" && input.model === "glm-5.3" && messages.at(-1)?.role === "tool";
       const response = await fetch(new URL("/api/internal/agent/chat", env.RELAY_AGENT_URL), {
         method: "POST", cache: "no-store", redirect: "error",
         headers: { authorization: "Bearer " + secret, "content-type": "application/json", "x-zmzai-contract-version": relayAgentContractVersion },
@@ -72,7 +76,8 @@ export async function openRelay(input: {
           userId: input.userId, taskRunId: input.runId, requestId: randomUUID(),
           model: input.model, messages, stream: true,
           tools: body.tools, tool_choice: body.tool_choice,
-          max_tokens: body.max_tokens ?? body.max_completion_tokens, reasoning_effort: body.reasoning_effort,
+          max_tokens: body.max_tokens ?? body.max_completion_tokens,
+          reasoning_effort: body.reasoning_effort ?? (quickReply ? "minimal" : undefined),
         }),
       });
       if (!response.ok || !response.body) {

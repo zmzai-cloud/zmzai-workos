@@ -39,7 +39,7 @@ export const relayAgentChatRequestSchema = z.object({
   tool_choice: z.unknown().optional(),
   stream: z.boolean(),
   max_tokens: z.number().int().positive().optional(),
-  reasoning_effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+  reasoning_effort: z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
 });
 
 export type RelayAgentChatRequest = z.infer<typeof relayAgentChatRequestSchema>;

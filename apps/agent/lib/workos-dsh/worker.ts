@@ -17,7 +17,7 @@ type Frame = ToolCall | { kind: "text"; text: string } | { kind: "usage"; usage:
 
 export async function runWorker(ctx: Parameters<typeof executeTool>[0] & {
   prompt: string; history: string; initialized: boolean; onReady: () => Promise<void>;
-  instructions: string; steps: number; model: string;
+  instructions: string; steps: number; model: string; mode: Parameters<typeof openRelay>[0]["mode"];
 }) {
   const { userId, workspaceId, sessionId, runId } = ctx.run;
   const scope = createHash("sha256").update(JSON.stringify([userId, workspaceId, sessionId])).digest("hex");

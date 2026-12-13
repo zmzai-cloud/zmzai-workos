@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { relayAgentChatRequestSchema, sandboxArtifactMetaSchema, sandboxRunResponseSchema } from "@/lib/internal-contracts";
 
 describe("v1 internal service contracts", () => {
-  it("accepts the Relay request shape used by the Agent stream", () => {
+  it.each(["minimal", "medium"])("accepts the Relay request shape with %s effort", effort => {
     const parsed = relayAgentChatRequestSchema.safeParse({
       userId: "user_1",
       taskRunId: "run_1",
@@ -13,7 +13,7 @@ describe("v1 internal service contracts", () => {
       tools: [],
       tool_choice: "none",
       stream: true,
-      reasoning_effort: "medium",
+      reasoning_effort: effort,
     });
     expect(parsed.success).toBe(true);
   });
