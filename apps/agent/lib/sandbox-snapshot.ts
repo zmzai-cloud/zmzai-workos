@@ -16,7 +16,7 @@ export class SnapshotError extends Error {
 
 /**
  * Builds the execution snapshot from the session's committed files (runId =
- * sessionId). Under the framework protocol every write lands immediately as
+ * sessionId). Under the session protocol every write lands immediately as
  * an immutable revision (auto mode), so the committed state IS the execution
  * state — there are no pending proposals to overlay. 会话级隔离：快照只同步
  * 当前会话的文件，同一 workspace 其他会话的文件不可见。

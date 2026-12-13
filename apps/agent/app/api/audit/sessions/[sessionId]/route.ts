@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { apiError, unauthenticated } from "@/lib/api-error";
-import { readFrameworkEvents } from "@/framework/core/events/bus";
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { readProductEvents } from "@/lib/runtime/events/bus";
+import { defaultStore } from "@/lib/runtime/session/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function GET(_: Request, context: { params: Promise<{ sessionId: st
   const session = await defaultStore.getSession(sessionId);
   if (!session || session.userId !== user.id) return apiError("SESSION_NOT_FOUND", 404, "会话不存在或无权访问");
 
-  const [events, messages] = await Promise.all([readFrameworkEvents(sessionId, 0, 5_000), defaultStore.getMessages(sessionId)]);
+  const [events, messages] = await Promise.all([readProductEvents(sessionId, 0, 5_000), defaultStore.getMessages(sessionId)]);
   const toolTimeline = messages
     .flatMap((entry) => entry.parts)
     .filter((part): part is Extract<typeof part, { type: "tool" }> => part.type === "tool")

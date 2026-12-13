@@ -63,7 +63,7 @@ function basename(path: string): string {
 }
 
 /**
- * Runs one sandbox command for the framework's bash tool: executes in the
+ * Runs one sandbox command for the host's bash tool: executes in the
  * isolated sandbox, captures stdout/stderr, and imports any deliverables into
  * GridFS. Returns the result to the caller — event/part projection is the
  * caller's job (the FW runner owns the tool part lifecycle), so this module

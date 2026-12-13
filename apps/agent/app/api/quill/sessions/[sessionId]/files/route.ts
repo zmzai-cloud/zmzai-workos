@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { notifyEventLogListeners } from "@zmzai/agent-framework";
+import { notifyEventLogListeners } from "@/lib/runtime/events/subscription";
 
-import { productEventLog } from "@/framework/core/events/product-event-log";
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { createMongoWorkspaceFiles } from "@/framework/core/tools/mongo-workspace";
+import { productEventLog } from "@/lib/runtime/events/product-event-log";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { createMongoWorkspaceFiles } from "@/lib/runtime/tools/mongo-workspace";
 import { apiError, unauthenticated } from "@/lib/api-error";
 import { getCurrentUser } from "@/lib/auth/session";
 import { decodeSessionUpload, SessionFileUploadError, uploadPath } from "@/lib/session-file-upload";

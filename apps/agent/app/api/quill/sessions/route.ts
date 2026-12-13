@@ -5,9 +5,9 @@ import { z } from "zod";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { apiError, unauthenticated } from "@/lib/api-error";
-import { createFrameworkSession } from "@/framework/core/runtime/runner";
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { createProductSession } from "@/lib/runtime/session/service";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { dispatchTask } from "@/lib/workos-dsh/dispatch";
 import { getWorkspace } from "@/lib/workspaces";
 import { createRunForTask, createTaskForSession, taskForSession } from "@/lib/task-run-control";
 import { IdempotencyError, claimIdempotency } from "@/lib/idempotency";
@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
   }
 
   // Workspace = 智能体：session 绑定 workspace，配置从 workspace 实时读（agentResolver）。
-  const session = await createFrameworkSession({
+  const session = await createProductSession({
     store: defaultStore,
     id: claim.resourceId,
     userId: requestedTask ? workspaceOwnerId : user.id,
@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
   catch (error) { if (error instanceof ProjectBudgetExceededError) return apiError("PROJECT_BUDGET_EXCEEDED", 429, "项目当前已达到并发运行上限，请稍后重试"); throw error; }
 
   if (parsed.data.prompt) {
-    await getFrameworkRunner().prompt(session.id, { text: parsed.data.prompt });
+    await dispatchTask(session, run, { text: parsed.data.prompt });
     // spec §13.2：便宜模型异步生成标题，session.updated 覆盖默认截断标题
     void maybeGenerateSessionTitle({ sessionId: session.id, prompt: parsed.data.prompt });
   }

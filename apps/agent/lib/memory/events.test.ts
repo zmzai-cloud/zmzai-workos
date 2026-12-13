@@ -32,9 +32,9 @@ vi.mock("@/models/memory-run-state", () => ({
     }) })),
   },
 }));
-vi.mock("@/framework/core/events/mongo-models", () => ({
-  FrameworkSeqModel: { findOneAndUpdate: vi.fn(() => ({ lean: async () => ({ seq: ++mocks.seq }) })) },
-  FrameworkEventModel: {
+vi.mock("@/lib/runtime/events/mongo-models", () => ({
+  ProductSeqModel: { findOneAndUpdate: vi.fn(() => ({ lean: async () => ({ seq: ++mocks.seq }) })) },
+  ProductEventModel: {
     create: vi.fn(async (input: Record<string, unknown> | Array<Record<string, unknown>>) => {
       const record = Array.isArray(input) ? input[0] : input;
       if (mocks.blockFirstInsert && record.seq === 1) {
@@ -48,13 +48,13 @@ vi.mock("@/framework/core/events/mongo-models", () => ({
     })),
   },
 }));
-vi.mock("@zmzai/agent-framework", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@zmzai/agent-framework")>();
+vi.mock("@/lib/runtime/events/subscription", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/runtime/events/subscription")>();
   return { ...original, notifyEventLogListeners: mocks.notify };
 });
 
-import { mongoEventLog } from "@/framework/core/events/mongo-event-log";
-import { FrameworkEventModel, FrameworkSeqModel } from "@/framework/core/events/mongo-models";
+import { mongoEventLog } from "@/lib/runtime/events/mongo-event-log";
+import { ProductEventModel, ProductSeqModel } from "@/lib/runtime/events/mongo-models";
 import { recordMemoryEvent } from "@/lib/memory/events";
 
 beforeEach(() => {
@@ -67,7 +67,7 @@ beforeEach(() => {
   mocks.releaseFirstInsert = null;
 });
 
-it("shares session sequence with framework events and replays memory frames", async () => {
+it("shares session sequence with session events and replays memory frames", async () => {
   const first = await recordMemoryEvent({ runId: "run_1", sessionId: "ses_1", bankId: "ws_1", type: "memory.recall_succeeded", payload: { hits: [{ text: "prefers concise answers" }] } });
   const middle = await mongoEventLog.append({ sessionId: "ses_1", type: "session.status", data: { status: "running" } });
   const last = await recordMemoryEvent({ runId: "run_1", sessionId: "ses_1", bankId: "ws_1", type: "memory.retention_pending", payload: {} });
@@ -102,6 +102,6 @@ it("does not expose a higher seq while an earlier event insert is delayed", asyn
   }
   expect([(await first).seq, (await second).seq]).toEqual([1, 2]);
   expect((await mongoEventLog.read("ses_1", 0, 20)).map((event) => event.seq)).toEqual([1, 2]);
-  expect(vi.mocked(FrameworkSeqModel.findOneAndUpdate).mock.calls[0]?.[2]).toHaveProperty("session");
-  expect(vi.mocked(FrameworkEventModel.create).mock.calls[0]?.[1]).toHaveProperty("session");
+  expect(vi.mocked(ProductSeqModel.findOneAndUpdate).mock.calls[0]?.[2]).toHaveProperty("session");
+  expect(vi.mocked(ProductEventModel.create).mock.calls[0]?.[1]).toHaveProperty("session");
 });

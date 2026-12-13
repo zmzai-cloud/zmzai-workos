@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Badge, Button, Card, EmptyState, Icon, IconButton, Input, PageHeader, Select as ThemeSelect, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@zmzai/theme";
-import { LoginGate, useLoggedIn, WorkbenchRail } from "@/framework/client/workbench-rail";
+import { LoginGate, useLoggedIn, WorkbenchRail } from "@/components/workbench/workbench-rail";
 
 type Workspace = { id: string; name: string };
 type IpaasPlatform = "feishu" | "email" | "webhook";

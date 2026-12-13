@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Badge, Card, EmptyState, Icon } from "@zmzai/theme";
-import { LoginGate, useLoggedIn, WorkbenchRail } from "@/framework/client/workbench-rail";
+import { LoginGate, useLoggedIn, WorkbenchRail } from "@/components/workbench/workbench-rail";
 
 type RunRow = {
   runId: string;

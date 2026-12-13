@@ -1,7 +1,7 @@
 /**
  * 长期记忆 Provider 抽象（spec §2）。
  *
- * 接口只放在产品层 lib/memory/，framework 不感知 hindsight：
+ * 接口只放在产品层 lib/memory/，DSH 不感知 hindsight：
  * - hindsight 实现：@vectorize-io/hindsight-client 包装
  * - noop 实现：未配置/禁用/故障时的降级路径，代码结构与生产完全一致
  *

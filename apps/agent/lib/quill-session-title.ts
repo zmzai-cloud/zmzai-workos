@@ -1,8 +1,8 @@
-import { notifyEventLogListeners, streamOneText } from "@zmzai/agent-framework";
+import { notifyEventLogListeners } from "@/lib/runtime/events/subscription";
 
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { productEventLog } from "@/framework/core/events/product-event-log";
-import { createRelayModel, createRelayStreamFunction } from "@/lib/relay-agent-stream";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { productEventLog } from "@/lib/runtime/events/product-event-log";
+import { requestRelayTitle } from "@/lib/relay-title";
 import { activeRunIdForSession } from "@/lib/task-run-control";
 import { defaultRelayModel } from "@/lib/workspaces";
 
@@ -21,16 +21,10 @@ export async function maybeGenerateSessionTitle(input: { sessionId: string; prom
     const fallback = input.prompt.trim().slice(0, 40);
     if (session.title !== "新会话" && session.title !== fallback) return;
 
-    const title = await streamOneText(
-      async (model, ctx) => {
-        const streamFn = createRelayStreamFunction({ userId: session.userId, taskRunId: () => activeRunIdForSession(input.sessionId) });
-        const stream = await streamFn(model, ctx as never);
-        return stream;
-      },
-      createRelayModel(defaultRelayModel),
-      TITLE_SYSTEM_PROMPT,
-      [{ role: "user", content: input.prompt, timestamp: Date.now() }],
-    ).then((text) => text.trim().slice(0, 40));
+    const { text: title } = await requestRelayTitle({
+      userId: session.userId, taskRunId: await activeRunIdForSession(input.sessionId),
+      model: defaultRelayModel, systemPrompt: TITLE_SYSTEM_PROMPT, prompt: input.prompt,
+    });
     if (!title || title === session.title) return;
 
     await defaultStore.updateSession(input.sessionId, { title });

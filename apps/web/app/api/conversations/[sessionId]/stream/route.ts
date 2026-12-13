@@ -21,7 +21,9 @@ export async function GET(request: Request, context: { params: Promise<{ session
     if (!run || run.sessionId !== sessionId || run.active !== true) return new NextResponse(null, { status: 204 });
     const upstream = await fetchAgentEventStream(user.id, run.runId, 0, request.signal, { fromRunStart: true });
     if (!upstream.body) return NextResponse.json({ error: "STREAM_UNAVAILABLE" }, { status: 503 });
-    return agentEventsToUIMessageStreamResponse(upstream, `run_${run.runId}`);
+    const response = agentEventsToUIMessageStreamResponse(upstream, `run_${run.runId}`);
+    response.headers.set("x-workos-run-id", run.runId);
+    return response;
   } catch (error) {
     return NextResponse.json({ error: "事件连接暂不可用" }, { status: error instanceof AgentRequestError && error.status === 404 ? 404 : 503 });
   }

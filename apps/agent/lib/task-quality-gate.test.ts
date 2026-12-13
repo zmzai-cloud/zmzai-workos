@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { latestQaCheckStatus, qualityGateFailureReason } from "./task-quality-gate";
-import type { PersistedFrameworkEvent } from "@zmzai/agent-framework";
+import type { PersistedProductEvent } from "@/lib/runtime/events/manifest";
 
-function qa(seq: number, status: "passed" | "failed"): PersistedFrameworkEvent {
+function qa(seq: number, status: "passed" | "failed"): PersistedProductEvent {
   return {
     id: `evt_${seq}`,
     sessionId: "ses_1",
@@ -31,7 +31,7 @@ function qa(seq: number, status: "passed" | "failed"): PersistedFrameworkEvent {
   };
 }
 
-function webApp(seq: number): PersistedFrameworkEvent {
+function webApp(seq: number): PersistedProductEvent {
   return {
     id: `evt_${seq}`,
     sessionId: "ses_1",
@@ -57,6 +57,10 @@ describe("task quality gate", () => {
   });
 
   it("requires a passed check before a generated web app can complete", () => {
+    const edit = { seq: 3, type: "file.edited", data: { path: "index.html" } } as PersistedProductEvent;
+    expect(qualityGateFailureReason([edit])).toBe("QA_CHECK_REQUIRED");
+    expect(qualityGateFailureReason([qa(2, "passed"), edit])).toBe("QA_CHECK_REQUIRED");
+    expect(qualityGateFailureReason([edit, qa(4, "passed")])).toBeNull();
     expect(qualityGateFailureReason([webApp(1)])).toBe("QA_CHECK_REQUIRED");
     expect(qualityGateFailureReason([webApp(1), qa(2, "passed")])).toBeNull();
     expect(qualityGateFailureReason([webApp(1), qa(2, "failed")])).toBe("QA_CHECK_FAILED");

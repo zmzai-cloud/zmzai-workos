@@ -27,9 +27,9 @@ vi.mock("@/models/memory-run-state", () => ({
     }),
   },
 }));
-vi.mock("@/framework/core/events/mongo-models", () => ({
-  FrameworkSeqModel: { findOneAndUpdate: vi.fn(() => ({ lean: async () => ({ seq: ++mocks.seq }) })) },
-  FrameworkEventModel: { create: mocks.createEvent },
+vi.mock("@/lib/runtime/events/mongo-models", () => ({
+  ProductSeqModel: { findOneAndUpdate: vi.fn(() => ({ lean: async () => ({ seq: ++mocks.seq }) })) },
+  ProductEventModel: { create: mocks.createEvent },
 }));
 vi.mock("@/lib/database/mongodb", () => ({
   connectMongo: vi.fn(async () => ({ startSession: async () => ({
@@ -37,8 +37,8 @@ vi.mock("@/lib/database/mongodb", () => ({
     endSession: async () => {},
   }) })),
 }));
-vi.mock("@zmzai/agent-framework", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@zmzai/agent-framework")>();
+vi.mock("@/lib/runtime/events/subscription", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/runtime/events/subscription")>();
   return { ...original, notifyEventLogListeners: vi.fn() };
 });
 

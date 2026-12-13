@@ -2,7 +2,6 @@
 @import "@zmzai/theme/tokens";
 @import "@zmzai/theme/fonts";
 @source "../app/**/*.{ts,tsx}";
-@source "../framework/**/*.{ts,tsx}";
 @source "../components/**/*.{ts,tsx}";
 @source "../node_modules/@zmzai/theme/src/**/*.{ts,tsx}";
 

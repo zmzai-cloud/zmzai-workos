@@ -99,3 +99,16 @@ it("returns an empty result when all sources succeed without matches", async () 
     notes: [], todos: [], conversations: [], failedSources: [],
   });
 });
+
+it("agent search retains available hits and never calls the conversation service", async () => {
+  const logger = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.noteFind.mockReturnValueOnce(chain([noteDoc]));
+    mocks.todoFind.mockImplementationOnce(() => { throw new Error("temporary failure"); });
+    const result = await searchWorkspace("u1", "部署", { agentWorkspaceId: "ws_1" });
+    expect(result.notes[0].note.noteId).toBe("note_1");
+    expect(result.failedSources).toEqual(["todos"]);
+    expect(mocks.noteFind).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1", workspaceId: { $in: ["ws_1", null] } }));
+    expect(fetch).not.toHaveBeenCalled();
+  } finally { logger.mockRestore(); }
+});

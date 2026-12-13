@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionInfo } from "@zmzai/agent-framework";
+import type { SessionInfo } from "@/lib/runtime/session/types";
 
 import { MEMORY_CONTEXT_HEADER, formatMemoryContext } from "./format";
 import { recallMemoryContext } from "./recall-context";

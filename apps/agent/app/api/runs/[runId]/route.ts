@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { apiError, unauthenticated } from "@/lib/api-error";
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { readFrameworkEvents } from "@/framework/core/events/bus";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { readProductEvents } from "@/lib/runtime/events/bus";
 import { RunModel } from "@/models/run";
 import { TaskModel } from "@/models/task";
 import { WorkspaceModel } from "@/models/workspace";
@@ -29,7 +29,7 @@ export async function GET(_: Request, context: { params: Promise<{ runId: string
       { $match: { runId } },
       { $group: { _id: null, inputTokens: { $sum: "$inputTokens" }, outputTokens: { $sum: "$outputTokens" }, cacheReadTokens: { $sum: "$cacheReadTokens" }, cacheWriteTokens: { $sum: "$cacheWriteTokens" }, totalTokens: { $sum: "$totalTokens" }, eventCount: { $sum: 1 } } },
     ]).then((rows) => rows[0] ?? null),
-    readFrameworkEvents(run.sessionId, 0, 5_000),
+    readProductEvents(run.sessionId, 0, 5_000),
     defaultStore.getMessages(run.sessionId),
   ]);
 

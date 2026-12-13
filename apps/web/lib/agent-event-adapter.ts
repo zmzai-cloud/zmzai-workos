@@ -3,7 +3,7 @@ import type { UIMessageChunk } from "ai";
 /** Agent SSE → AI SDK UIMessageChunk 的服务端适配器。
  *
  * 一次 Run 折叠成一条 assistant UIMessage（AI SDK 的 agent-loop 语义）：
- * 文本走 text-start/delta/end（partId 对齐 framework part id），
+ * 文本走 text-start/delta/end（partId 对齐 session part id），
  * 工具走原生 tool-* chunks（状态机由 Chat 折叠成 ToolUIPart），
  * 会话级事件（权限/状态/记忆/任务）作为 transient data-* chunks 经 onData
  * 交给页面侧状态，不进消息体。
@@ -75,7 +75,7 @@ export function agentEventsToUIMessageStreamResponse(upstream: Response, runMess
       } finally {
         // 终态事件（idle/error）或上游意外关闭都要把流收干净——Chat 等
         // 流结束才回 ready，挂着不关会永远显示「正在回复」。
-        if (!settled) emit([{ type: "finish", finishReason: "stop" }]);
+        if (!settled) emit([{ type: "finish", finishReason: "interrupted" }]);
         try { controller.close(); } catch { /* client disconnected */ }
         void reader.cancel().catch(() => undefined);
       }
@@ -97,6 +97,7 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
   const toolCalls = new Map<string, { status: string; title?: string }>();
   let started = false;
   let terminal = false;
+  let aborted = false;
   /** 用户消息投影窗口：message.updated(user) 之后、下一条 assistant 消息之前的
    *  part 归用户（防御不带 messageId 的 part 投影混进 assistant 正文）。 */
   let inUserMessage = false;
@@ -196,7 +197,7 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
         break;
       }
       case "session.status": {
-        out.push(transient("data-run", { seq: frame.seq, status: String(data.status ?? "") }));
+        out.push(transient("data-run", { seq: frame.seq, status: aborted && data.status === "idle" ? "cancelled" : String(data.status ?? "") }));
         if (data.status === "idle") {
           out.push({ type: "finish", finishReason: "stop" });
           terminal = true;
@@ -219,6 +220,7 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
       }
       case "session.summary":
       case "session.checkpoint": {
+        if (frame.event === "session.summary" && data.kind === "aborted") aborted = true;
         out.push(transient("data-activity", { seq: frame.seq, type: frame.event, data }));
         break;
       }

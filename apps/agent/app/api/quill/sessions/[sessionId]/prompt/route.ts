@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { apiError, unauthenticated } from "@/lib/api-error";
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { dispatchTask } from "@/lib/workos-dsh/dispatch";
 import { ensureRunForPrompt } from "@/lib/task-run-control";
 import { RunModel } from "@/models/run";
 import { TaskModel } from "@/models/task";
@@ -47,6 +47,8 @@ async function handlePrompt(request: NextRequest, context: { params: Promise<{ s
   if (!parsed.success) return apiError("INVALID_BODY", 400, "prompt 请求格式不正确");
 
   const activeRun = await RunModel.findOne({ sessionId, active: true }).sort({ createdAt: -1 }).lean();
+  const latest = activeRun ?? await RunModel.findOne({ sessionId }).sort({ createdAt: -1 }).lean();
+  if (latest?.dshMode === "conversation") return apiError("CONVERSATION_ONLY", 409, "请从原对话继续");
   // A missing in-memory runner after a restart does not prove that a prior
   // side effect stopped. Only explicitly paused or waiting-input Runs can be
   // superseded; running/waiting-approval Runs must settle through recovery.
@@ -55,11 +57,17 @@ async function handlePrompt(request: NextRequest, context: { params: Promise<{ s
     forceNewRun,
     ...(forceNewRun && activeRun ? { parentRunId: activeRun.runId, resumeCheckpointId: activeRun.latestCheckpointId } : {}),
   });
-  const result = await getFrameworkRunner().prompt(sessionId, {
-    text: parsed.data.text,
-    ...(parsed.data.agent ? { agent: parsed.data.agent } : {}),
-    ...(parsed.data.images?.length ? { images: parsed.data.images } : {}),
-  });
+  let result;
+  try {
+    result = await dispatchTask(session, control.run, {
+      text: parsed.data.text,
+      ...(parsed.data.agent ? { agent: parsed.data.agent } : {}),
+      ...(parsed.data.images?.length ? { images: parsed.data.images } : {}),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "DSH_SESSION_BUSY") return apiError("SESSION_BUSY", 409, "当前任务暂时无法接收补充要求，请稍后重试");
+    throw error;
+  }
   // spec §13.2：先建会话后发首条 prompt 的场景，标题也异步生成（默认值守卫防重复）
   void maybeGenerateSessionTitle({ sessionId, prompt: parsed.data.text });
   return NextResponse.json({ accepted: true, queued: result.queued, task: control.task, run: control.run }, { status: 202, headers: { "cache-control": "no-store" } });

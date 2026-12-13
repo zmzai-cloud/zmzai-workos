@@ -1,6 +1,6 @@
-import { WorkspaceConfig } from "@/framework/client/workspace-config";
-import { ResearchWorkbench } from "@/framework/client/research-workbench";
-import { TaskWorkbench } from "@/framework/client/task-workbench";
+import { WorkspaceConfig } from "@/components/workbench/workspace-config";
+import { ResearchWorkbench } from "@/components/workbench/research-workbench";
+import { TaskWorkbench } from "@/components/workbench/task-workbench";
 
 export const dynamic = "force-dynamic";
 

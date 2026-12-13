@@ -1,4 +1,4 @@
-import { parseAgentPlugin, type ParsedAgentPlugin, type PluginFileSystem } from "@zmzai/agent-framework";
+import { parseAgentPlugin, type ParsedAgentPlugin, type PluginFileSystem } from "@/lib/runtime/agent/plugin";
 
 const REPOSITORY_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 

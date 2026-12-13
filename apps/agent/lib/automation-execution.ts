@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { defaultStore, createFrameworkSession } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { defaultStore, createProductSession } from "@/lib/runtime/session/service";
+import { dispatchTask } from "@/lib/workos-dsh/dispatch";
 import { AutomationExecutionModel } from "@/models/automation-execution";
 import { AutomationWebhookEventModel } from "@/models/automation-webhook-event";
 import type { AutomationRecord } from "@/models/automation";
@@ -18,7 +18,7 @@ async function replyToSlack(sessionId: string, status: "succeeded" | "failed"): 
   if (!execution) return;
   const event = await AutomationWebhookEventModel.findOne({ executionId: execution.executionId }).lean();
   if (!event?.replyUrl) return;
-  const { defaultStore } = await import("@/framework/core/runtime/runner");
+  const { defaultStore } = await import("@/lib/runtime/session/service");
   const { finalAssistantText } = await import("@/lib/structured-output");
   const output = finalAssistantText(await defaultStore.getMessages(sessionId));
   const text = status === "succeeded" ? output?.slice(0, 3_000) || "任务已完成，请回到 zmzai 查看结果。" : "任务执行失败，请回到 zmzai 查看详情。";
@@ -37,7 +37,7 @@ export async function launchAutomation(input: { automation: AutomationRecord; so
   const prompt = `${input.automation.goal}${input.contextText ? `\n\n${input.contextText}` : ""}`;
   const workspace = await getWorkspace(input.automation.userId, input.automation.workspaceId);
   if (!workspace) throw new Error("自动化 Workspace 不存在");
-  const session = await createFrameworkSession({
+  const session = await createProductSession({
     id: input.sessionId ?? id("ses"),
     store: defaultStore,
     userId: input.automation.userId,
@@ -65,7 +65,7 @@ export async function launchAutomation(input: { automation: AutomationRecord; so
     { $set: { lastRunStatus: "running", lastError: null, lastRunAt: new Date(), lastRunTaskId: task.taskId, lastRunId: run.runId } },
   ));
   try {
-    const result = await getFrameworkRunner().prompt(session.id, { text: prompt });
+    const result = await dispatchTask(session, run, { text: prompt });
     await AutomationExecutionModel.updateOne({ executionId: execution.executionId, status: "queued" }, { $set: { status: "running", startedAt: new Date() } });
     return { session, task, run, execution: { ...execution.toObject(), status: "running" }, queued: result.queued };
   } catch (error) {
@@ -88,7 +88,7 @@ export async function launchEmailContinuation(input: { automation: AutomationRec
   if (!task) throw new Error("邮件回复对应的任务不存在");
   const workspace = await getWorkspace(input.automation.userId, input.automation.workspaceId);
   if (!workspace) throw new Error("自动化 Workspace 不存在");
-  const session = await createFrameworkSession({
+  const session = await createProductSession({
     id: id("ses"),
     store: defaultStore,
     userId: input.automation.userId,
@@ -113,7 +113,7 @@ export async function launchEmailContinuation(input: { automation: AutomationRec
     status: "queued",
   });
   try {
-    const result = await getFrameworkRunner().prompt(session.id, { text: input.contextText });
+    const result = await dispatchTask(session, run, { text: input.contextText });
     await AutomationExecutionModel.updateOne({ executionId: execution.executionId, status: "queued" }, { $set: { status: "running", startedAt: new Date() } });
     return { session, task, run, execution: { ...execution.toObject(), status: "running" }, queued: result.queued };
   } catch (error) {
@@ -157,7 +157,7 @@ async function notifyFeishuOnCompletion(sessionId: string, status: "succeeded" |
 
     let summary: string | null = null;
     if (status === "succeeded") {
-      const { defaultStore } = await import("@/framework/core/runtime/runner");
+      const { defaultStore } = await import("@/lib/runtime/session/service");
       const { finalAssistantText } = await import("@/lib/structured-output");
       summary = finalAssistantText(await defaultStore.getMessages(sessionId))?.slice(0, 800) ?? null;
     }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { mongoEventLog } from "@/framework/core/events/mongo-event-log";
+import { mongoEventLog } from "@/lib/runtime/events/mongo-event-log";
 import { WorkspaceFileModel } from "@/models/workspace-file";
 import { RunModel } from "@/models/run";
 import { SandboxArtifactModel } from "@/models/sandbox-artifact";
@@ -82,7 +82,7 @@ async function createArtifact(input: {
 }
 
 /** Materializes a web app written directly into the Workspace as the same
- * artifact family produced by Sandbox. The persisted framework events keep
+ * artifact family produced by Sandbox. The persisted session events keep
  * the result visible after refresh and make the quality gate authoritative. */
 export async function materializeWebAppArtifacts(input: {
   sessionId: string;
@@ -109,7 +109,7 @@ export async function materializeWebAppArtifacts(input: {
 
   for (const artifact of created) {
     const event = await mongoEventLog.append({ sessionId: input.sessionId, type: "artifact.created", data: artifact });
-    const { notifyEventLogListeners } = await import("@zmzai/agent-framework");
+    const { notifyEventLogListeners } = await import("@/lib/runtime/events/subscription");
     notifyEventLogListeners(event);
   }
 }

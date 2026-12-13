@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { defaultStore } from "@/lib/runtime/session/service";
 import { apiError } from "@/lib/api-error";
 import { findPublicTask } from "@/lib/public-task-access";
 import { requireAgentApiKey } from "@/lib/public-api";

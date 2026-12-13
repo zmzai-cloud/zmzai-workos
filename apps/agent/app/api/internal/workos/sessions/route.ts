@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { connectMongo } from "@/lib/database/mongodb";
 import { isWorkosServiceAuthorized, isWorkosUserId } from "@/lib/workos-service-auth";
-import { FrameworkSessionModel } from "@/framework/core/session/mongo-models";
+import { ProductSessionModel } from "@/lib/runtime/session/mongo-models";
 import { RunModel } from "@/models/run";
 import { WorkspaceModel } from "@/models/workspace";
 
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     ...(cursor ? { $or: [{ "time.updated": { $lt: cursor.updated } }, { "time.updated": cursor.updated, sessionId: { $lt: cursor.sessionId } }] } : {}),
     ...(q ? { title: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } } : {}),
   };
-  const records = await FrameworkSessionModel.find(query)
+  const records = await ProductSessionModel.find(query)
     .sort(stable ? { sessionId: 1 } : { "time.updated": -1, sessionId: -1 }).limit(limit + 1).lean();
   const sessions = records.slice(0, limit);
   const last = sessions.at(-1);

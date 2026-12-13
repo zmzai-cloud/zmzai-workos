@@ -3,9 +3,7 @@ import { NextResponse } from "next/server";
 import { apiError, unauthenticated } from "@/lib/api-error";
 import { getCurrentUser } from "@/lib/auth/session";
 import { canEditProject, getProjectAccess } from "@/lib/project-access";
-import { getFrameworkRunner } from "@/framework/server/context";
 import { ApprovalGrantModel, ApprovalRequestModel } from "@/models/approval";
-import { RunModel } from "@/models/run";
 import { TaskModel } from "@/models/task";
 
 export const runtime = "nodejs";
@@ -25,7 +23,5 @@ export async function DELETE(_: Request, context: { params: Promise<{ taskId: st
   const revokedAt = new Date();
   await ApprovalGrantModel.updateOne({ grantId, taskId, revokedAt: null }, { $set: { revokedAt } });
   await ApprovalRequestModel.updateOne({ requestId: grant.sourceRequestId, taskId, status: "approved" }, { $set: { status: "revoked", decidedAt: revokedAt, decidedBy: user.id } });
-  const sourceRun = await RunModel.findOne({ runId: grant.sourceRunId, taskId }).select({ sessionId: 1 }).lean();
-  if (sourceRun) await getFrameworkRunner().revokePermission(sourceRun.sessionId, grant.action, grant.resourceScope);
   return NextResponse.json({ revoked: true }, { headers: { "cache-control": "no-store" } });
 }

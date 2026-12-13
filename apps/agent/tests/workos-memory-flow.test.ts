@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import type { SessionInfo } from "@zmzai/agent-framework";
+import type { SessionInfo } from "@/lib/runtime/session/types";
 
 const fixture = vi.hoisted(() => ({
   provider: null as import("@/lib/memory/provider").MemoryProvider | null,
@@ -67,11 +67,11 @@ vi.mock("@/lib/memory/run-state", () => ({
 }));
 vi.mock("@/config/env", () => ({ getServerEnvironment: () => ({ WORKOS_SERVICE_SECRET_CURRENT: "local-test-secret" }) }));
 vi.mock("@/lib/database/mongodb", () => ({ connectMongo: vi.fn(async () => undefined) }));
-vi.mock("@/framework/core/runtime/runner", () => ({ defaultStore: {
+vi.mock("@/lib/runtime/session/service", () => ({ defaultStore: {
   getSession: async (id: string) => fixture.sessions.get(id) ?? null,
   getMessages: async () => [],
 } }));
-vi.mock("@/framework/core/events/bus", () => ({ subscribeFrameworkEvents: vi.fn(async function* () {}) }));
+vi.mock("@/lib/runtime/events/bus", () => ({ subscribeProductEvents: vi.fn(async function* () {}) }));
 vi.mock("@/models/workspace", () => ({ WorkspaceModel: { findOne: (query: { workspaceId: string; userId: string }) => ({ lean: async () =>
   fixture.workspaces.get(query.workspaceId) === query.userId ? { workspaceId: query.workspaceId } : null,
 }) } }));

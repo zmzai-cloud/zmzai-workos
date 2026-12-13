@@ -39,10 +39,10 @@ function parseChunkStream(body: ReadableStream<Uint8Array>): ReadableStream<UIMe
 }
 
 /** 会话固定 chatId=sessionId；重放语义 resumeStreamIsReplay（stream 路由整段重放）。 */
-export function createAgentChatTransport(sessionId: string): ChatTransport<WorkosChatMessage> {
+export function createAgentChatTransport(sessionId: string, onRun?: (id: string | null) => void): ChatTransport<WorkosChatMessage> {
   return {
     resumeStreamIsReplay: true,
-    async sendMessages({ messages, abortSignal }) {
+    async sendMessages({ messages, abortSignal, body }) {
       const lastUser = [...messages].reverse().find((message) => message.role === "user");
       const prompt = (lastUser?.parts ?? [])
         .filter((part): part is { type: "text"; text: string } => part.type === "text")
@@ -52,16 +52,19 @@ export function createAgentChatTransport(sessionId: string): ChatTransport<Worko
       const response = await fetch(`/api/conversations/${encodeURIComponent(sessionId)}/chat`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify(body && "repeatRunId" in body ? { repeatRunId: body.repeatRunId } : { prompt }),
         signal: abortSignal,
       });
+      const accepted = response.headers.get("x-workos-run-id");
+      if (accepted) onRun?.(accepted);
       if (!response.ok || !response.body) throw new Error(`AGENT_CHAT_${response.status}`);
       return parseChunkStream(response.body);
     },
     async reconnectToStream({ abortSignal }) {
       const response = await fetch(`/api/conversations/${encodeURIComponent(sessionId)}/stream`, { signal: abortSignal });
-      if (response.status === 204) return null; // 无活跃 Run：Chat 安静回到 ready
+      if (response.status === 204) { onRun?.(null); return null; }
       if (!response.ok || !response.body) throw new Error(`AGENT_STREAM_${response.status}`);
+      onRun?.(response.headers.get("x-workos-run-id"));
       return parseChunkStream(response.body);
     },
   };

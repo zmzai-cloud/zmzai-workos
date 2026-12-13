@@ -34,7 +34,7 @@ Agent 侧注册 `workos_create_note` / `workos_create_todo` / `workos_read_note`
 
 WorkOS 通过 `AGENT_INTERNAL_URL` 请求 Agent 的 owner 范围内部 API；`WORKOS_SERVICE_SECRET_CURRENT` 必须与 Agent 侧相同（同一密钥也用于 Agent → WorkOS 领域动作的反向调用），轮换时两侧可临时配置 `WORKOS_SERVICE_SECRET_PREVIOUS`。`MEMORY_WEB_ORIGIN` 是 Memory Center 的根地址（默认 `https://memory.zmzai.cloud`）。会话页读取 Agent 持久化的本轮召回与沉淀回执；`pending` 超 10 秒由 Agent 标为 `unknown`；`unknown` 表示无法确认 Hindsight 是否写入。事实的编辑和删除到 Memory Center；WorkOS 不保存另一份事实。
 
-⚠️ Agent 框架依赖须为 `@zmzai/agent-framework@0.17.3+`：0.2.3 的 createServer 会静默丢弃 `agentResolver` / `memoryContextFor`，workspace 智能体与记忆链路在真实运行中不生效。
+工作台位于 `components/workbench`，从 `../contracts` 引用会话与权限类型。所有运行请求均由同仓 Agent 交给 DSH。
 
 ## 本地全链联调（真实模型 + 真实记忆）
 
@@ -81,7 +81,6 @@ push main → GitHub Actions（检查与构建在 runner 完成）→ HK 服务�
 - [`zmzai-cloud`](https://github.com/zmzai-cloud/zmzai-cloud)：产品矩阵主站；
 - [`zmzai-auth`](https://github.com/zmzai-cloud/zmzai-auth)：单点登录服务；
 - [`zmzai-agent`](https://github.com/zmzai-cloud/zmzai-agent)：Agent 会话与工具执行工作台（内部 API 提供方）；
-- [`zmzai-framework`](https://github.com/zmzai-cloud/zmzai-framework)：agent-framework 包（0.17.3 修复 createServer 字段丢弃）。
 
 ## 数据可靠性与 PR 检查
 

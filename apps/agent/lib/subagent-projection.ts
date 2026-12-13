@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import type { PersistedFrameworkEvent } from "@zmzai/agent-framework";
+import type { PersistedProductEvent } from "@/lib/runtime/events/manifest";
 
-import { FrameworkMessageModel, FrameworkPartModel, FrameworkSessionModel } from "@/framework/core/session/mongo-models";
+import { ProductMessageModel, ProductPartModel, ProductSessionModel } from "@/lib/runtime/session/mongo-models";
 import { RunModel } from "@/models/run";
 import { SubagentRunModel } from "@/models/subagent-run";
 
@@ -11,7 +11,7 @@ function id(): string {
 }
 
 async function parentContext(childSessionId: string) {
-  const child = await FrameworkSessionModel.findOne({ sessionId: childSessionId, parentId: { $exists: true, $ne: null } }).lean();
+  const child = await ProductSessionModel.findOne({ sessionId: childSessionId, parentId: { $exists: true, $ne: null } }).lean();
   if (!child?.parentId) return null;
   const parentRun = await RunModel.findOne({ sessionId: child.parentId }).sort({ createdAt: -1 }).lean();
   if (!parentRun) return null;
@@ -19,10 +19,10 @@ async function parentContext(childSessionId: string) {
 }
 
 async function childSummary(sessionId: string): Promise<string> {
-  const messages = await FrameworkMessageModel.find({ sessionId }).lean();
+  const messages = await ProductMessageModel.find({ sessionId }).lean();
   const assistant = [...messages].reverse().find((message) => (message.info as { role?: unknown }).role === "assistant");
   if (!assistant) return "";
-  const parts = await FrameworkPartModel.find({ sessionId, messageId: assistant.messageId }).lean();
+  const parts = await ProductPartModel.find({ sessionId, messageId: assistant.messageId }).lean();
   return parts
     .map((part) => part.part as { type?: unknown; text?: unknown })
     .filter((part) => part.type === "text" && typeof part.text === "string")
@@ -48,9 +48,9 @@ async function ensureSubagentRecord(input: { childSessionId: string; description
         childSessionId: input.childSessionId,
         userId: child.userId,
         workspaceId: child.workspaceId,
-        agent: input.agent ?? child.agent,
-        description: input.description ?? child.title,
-        prompt: input.prompt ?? child.title,
+        ...(!input.agent ? { agent: child.agent } : {}),
+        ...(!input.description ? { description: child.title } : {}),
+        ...(!input.prompt ? { prompt: child.title } : {}),
         status: "running",
         startedAt: now,
       },
@@ -65,7 +65,7 @@ async function ensureSubagentRecord(input: { childSessionId: string; description
   return context;
 }
 
-export async function projectSubagentEvent(event: PersistedFrameworkEvent): Promise<void> {
+export async function projectSubagentEvent(event: PersistedProductEvent): Promise<void> {
   if (event.type === "message.part.updated" && event.data.part.type === "subtask") {
     await ensureSubagentRecord({
       childSessionId: event.data.part.childSessionId,

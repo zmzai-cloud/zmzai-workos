@@ -2,7 +2,7 @@ import type { AgentConversationDetail, AgentConversationPart } from "./agent-cli
 import type { WorkosChatMessage, WorkosChatPart } from "./agent-chat-transport";
 
 /** 历史 → UIMessage：**按轮分组**——一轮用户消息到下一条用户消息之间的所有
- *  assistant 消息（framework 的 agent-loop 每个工具间隔都是独立消息）合并为
+ *  assistant 消息（早期会话 每个工具间隔都是独立消息）合并为
  *  一条 UIMessage，parts 顺序拼接。直播时一轮 Run 由适配器折成一条消息
  *  （run_<runId>），历史若按消息粒度逐条显示，刷新前后同一轮会呈现两种
  *  结构（一条连续回复 vs 一串碎气泡）——观感即「消息流错乱」。分组后两种

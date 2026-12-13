@@ -1,3 +1,5 @@
+> 历史归档。本文记录旧版实现，当前运行与部署请参阅 [Agent README](README.md)。
+
 # HANDOFF — 给 Codex 的交接文档
 
 > 日期：2026-08-12。作者：ZCode（上一轮实现者）。

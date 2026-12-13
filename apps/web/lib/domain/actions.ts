@@ -80,7 +80,7 @@ export async function executeDomainAction(input: DomainActionInput): Promise<Dom
           } else if (input.type === "update_note") {
             const note = await updateNote(input.userId, input.noteId, input.expectedRevision, {
               ...(input.title !== undefined ? { title: input.title } : {}), markdown: input.markdown,
-            }, session);
+            }, session, input.workspaceId);
             result = { noteId: note.noteId, revision: note.revision };
           } else {
             await updateTodo(input.userId, input.todoId, {
@@ -88,7 +88,7 @@ export async function executeDomainAction(input: DomainActionInput): Promise<Dom
               ...(input.description !== undefined ? { description: input.description } : {}),
               ...(input.dueAt !== undefined ? { dueAt: input.dueAt } : {}),
               ...(input.status !== undefined ? { status: input.status } : {}),
-            }, session);
+            }, session, input.workspaceId);
             result = { todoId: input.todoId };
           }
         } catch (error) {
@@ -121,11 +121,12 @@ export async function readActionTarget(
   userId: string,
   kind: "note" | "todo",
   id: string,
+  workspaceId?: string | null,
 ): Promise<{ ok: true; item: unknown } | { ok: false; error: "NOT_FOUND" }> {
   if (kind === "note") {
-    const note = await getNote(userId, id);
+    const note = await getNote(userId, id, undefined, workspaceId);
     return note ? { ok: true, item: note } : { ok: false, error: "NOT_FOUND" };
   }
-  const todo = await getTodo(userId, id);
+  const todo = await getTodo(userId, id, undefined, workspaceId);
   return todo ? { ok: true, item: todo } : { ok: false, error: "NOT_FOUND" };
 }

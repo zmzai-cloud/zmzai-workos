@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Badge, Button, Card, EmptyState, Icon, IconButton, Input, PageHeader, Select as ThemeSelect, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@zmzai/theme";
-import { LoginGate, useLoggedIn, WorkbenchRail } from "@/framework/client/workbench-rail";
+import { LoginGate, useLoggedIn, WorkbenchRail } from "@/components/workbench/workbench-rail";
 
 type Skill = { id: string; name: string; description: string; repository: string; requestedRef: string; commitSha: string; path: string; workspaceId: string; workspaceName: string; source: "task" | "github"; markdown: string; createdAt: string };
 type Workspace = { id: string; name: string };

@@ -62,14 +62,25 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - uses: actions/setup-node@v4
+        if: inputs.service == 'agent'
+        with:
+          node-version: 24
+      - name: Package WorkOS DSH worker
+        if: inputs.service == 'agent'
+        run: |
+          npm ci --omit=dev --prefix workers/workos-dsh
+          cp "$(command -v node)" workers/workos-dsh/node
+
       - name: Pack artifact
         run: |
           FILES=".next package.json pnpm-lock.yaml pnpm-workspace.yaml"
+          if [ "$APP_NAME" = agent ]; then FILES="$FILES workers/workos-dsh"; fi
           for p in next.config.ts next.config.mjs next.config.js public messages content scripts middleware.ts src; do
             [ -e "$p" ] && FILES="$FILES $p"
           done
           tar -czf /tmp/${APP_NAME}-${{ github.sha }}.tar.gz \
-            --exclude='node_modules' --exclude='.git' --exclude='.next/cache' \
+            --exclude='.next/*/node_modules' --exclude='.next/node_modules' --exclude='scripts/node_modules' --exclude='.git' --exclude='.next/cache' \
             --exclude='.env*' --exclude='.vercel' $FILES
 
       - name: Upload & deploy to HK server

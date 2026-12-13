@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseJsonEventStream, uiMessageChunkSchema, type ChatTransport, type UIMessageChunk } from "ai";
 import { Chat } from "@ai-sdk/react";
 
 import { agentEventsToUIMessageStreamResponse } from "./agent-event-adapter";
-import type { WorkosChatMessage, WorkosChatPart } from "./agent-chat-transport";
+import { createAgentChatTransport, type WorkosChatMessage, type WorkosChatPart } from "./agent-chat-transport";
 
 /** 直接驱动 AI SDK 的 Chat 状态机消费适配器输出——chunk 序列语义
  *  （text-start 先于 delta、工具状态机、transient 只进 onData）在这里被
@@ -74,4 +74,53 @@ describe("adapter × AI SDK Chat 状态机", () => {
     expect(assistant.parts.some((part: WorkosChatPart) => part.type.startsWith("data-"))).toBe(false);
     expect(sideEvents).toEqual(["data-permission", "data-permission", "data-memory", "data-run"]);
   });
+});
+
+it("重试仅发送来源轮次，断线后恢复完整回复且不重复追加", async () => {
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  const response = (frames: string) => {
+    const stream = agentEventsToUIMessageStreamResponse(new Response(frames), "run_run_2");
+    stream.headers.set("x-workos-run-id", "run_2");
+    return stream;
+  };
+  fetcher.mockResolvedValueOnce(response(runFrames.slice(0, runFrames.indexOf("id: 7"))))
+    .mockResolvedValueOnce(response(runFrames))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  const ids: Array<string | null> = [];
+  const finish: Array<string | undefined> = [];
+  try {
+    const chat = new Chat<WorkosChatMessage>({
+      transport: createAgentChatTransport("ses_1", id => ids.push(id)),
+      onFinish: ({ finishReason }) => { finish.push(finishReason); },
+    });
+    await chat.sendMessage({ text: "重试回复" }, { body: { repeatRunId: "run_1" } });
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ repeatRunId: "run_1" });
+    expect(finish).toEqual(["interrupted"]);
+    await chat.resumeStream();
+    expect(finish).toEqual(["interrupted", "stop"]);
+    expect(chat.messages).toHaveLength(2);
+    expect(chat.messages[1].parts.filter(p => p.type === "text").map(p => p.text)).toEqual(["先看一下再总结"]);
+    await chat.resumeStream();
+    expect(ids).toEqual(["run_2", "run_2", null]);
+  } finally {
+    fetcher.mockRestore();
+  }
+});
+
+it("服务端已接受消息但首个事件流连接失败时，先记录轮次再报告网络错误", async () => {
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, {
+    status: 503, headers: { "x-workos-run-id": "run_accepted" },
+  }));
+  const events: string[] = [];
+  try {
+    const chat = new Chat<WorkosChatMessage>({
+      transport: createAgentChatTransport("ses_1", id => events.push(String(id))),
+      onError: () => events.push("error"),
+    });
+    await chat.sendMessage({ text: "创建笔记" });
+    expect(events).toEqual(["run_accepted", "error"]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    fetcher.mockRestore();
+  }
 });

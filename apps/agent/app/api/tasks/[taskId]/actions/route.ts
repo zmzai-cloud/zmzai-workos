@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { dispatchTask } from "@/lib/workos-dsh/dispatch";
 import { apiError, unauthenticated } from "@/lib/api-error";
 import { getCurrentUser } from "@/lib/auth/session";
 import { IdempotencyError, claimIdempotency } from "@/lib/idempotency";
@@ -37,17 +37,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
   const latestRun = await RunModel.findOne({ taskId }).sort({ createdAt: -1 }).lean();
   if (!latestRun) return apiError("RUN_NOT_FOUND", 409, "任务尚未创建执行实例");
 
+  if (latestRun.dshMode === "conversation" && parsed.data.action !== "cancel") {
+    return apiError("WORKOS_CONVERSATION", 409, "请在 WorkOS 对话中继续或重试回复");
+  }
   if (parsed.data.action === "pause") {
     const run = await pauseRunForSession(latestRun.sessionId);
     if (!run) return apiError("RUN_NOT_ACTIVE", 409, "任务当前不在执行中");
-    await getFrameworkRunner().abort(latestRun.sessionId);
     return NextResponse.json({ task: await TaskModel.findOne({ taskId }).lean(), run }, { headers: { "cache-control": "no-store" } });
   }
 
   if (parsed.data.action === "cancel") {
     const run = await cancelRunForSession(latestRun.sessionId);
     if (!run) return apiError("RUN_NOT_ACTIVE", 409, "任务当前不在执行中");
-    await getFrameworkRunner().abort(latestRun.sessionId);
     return NextResponse.json({ task: await TaskModel.findOne({ taskId }).lean(), run }, { headers: { "cache-control": "no-store" } });
   }
 
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
   const replayedRun = claim.replayed ? await RunModel.findOne({ runId: claim.resourceId, taskId }).lean() : null;
   if (replayedRun) return NextResponse.json({ accepted: true, queued: false, replayed: true, task, run: replayedRun }, { status: 202, headers: { "cache-control": "no-store" } });
   const control = await ensureRunForPrompt(session, text, { runIdOverride: claim.resourceId, parentRunId: latestRun.runId, resumeCheckpointId: latestRun.latestCheckpointId, forceNewRun: true });
-  const result = await getFrameworkRunner().prompt(session.id, { text });
+  const result = await dispatchTask(session, control.run, { text });
   if (parsed.data.action === "follow_up") {
     void recordProductMetric({ kind: "task_followed_up", userId: user.id, taskId: task.taskId, runId: control.run.runId }).catch((error) => {
       console.error("record task follow-up metric", error);

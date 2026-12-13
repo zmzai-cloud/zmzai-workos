@@ -1,9 +1,10 @@
+import { ensureRunForPrompt } from "@/lib/task-run-control";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest, NextResponse } from "next/server";
 
-import { defaultStore, createFrameworkSession } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { defaultStore, createProductSession } from "@/lib/runtime/session/service";
+import { dispatchTask } from "@/lib/workos-dsh/dispatch";
 import { apiError, unauthenticated } from "@/lib/api-error";
 import { getCurrentUser } from "@/lib/auth/session";
 import { IdempotencyError, claimIdempotency } from "@/lib/idempotency";
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
     const existing = await SubagentRunModel.findOne({ childSessionId: claim.resourceId }).lean();
     if (existing) return NextResponse.json({ subagent: existing, replayed: true }, { status: 202, headers: { "cache-control": "no-store" } });
   }
-  const session = await createFrameworkSession({
+  const session = await createProductSession({
     id: claim.resourceId,
     store: defaultStore,
     userId: source.userId,
@@ -63,6 +64,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
     prompt: source.prompt,
     status: "queued",
   });
-  const result = await getFrameworkRunner().prompt(session.id, { text: source.prompt, agent: source.agent });
+  const { run } = await ensureRunForPrompt(session, source.prompt);
+  const result = await dispatchTask(session, run, { text: source.prompt, agent: source.agent });
   return NextResponse.json({ subagent, session, queued: result.queued }, { status: 202, headers: { "cache-control": "no-store" } });
 }

@@ -1,16 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { createFrameworkSession, defaultStore } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { createProductSession, defaultStore } from "@/lib/runtime/session/service";
+import { dispatchTask } from "@/lib/workos-dsh/dispatch";
 import { finalAssistantText } from "@/lib/structured-output";
 import { createRunForTask, createTaskForSession, releaseRunBudget, reserveRunBudget, cancelRunForSession } from "@/lib/task-run-control";
 import { RunModel } from "@/models/run";
 import { SubagentRunModel } from "@/models/subagent-run";
 import { TaskModel } from "@/models/task";
 import { WideResearchJobModel } from "@/models/wide-research-job";
-import { createMongoWorkspaceFiles } from "@/framework/core/tools/mongo-workspace";
-import type { Ruleset } from "@/framework/core/runtime/runner";
-
+import { createMongoWorkspaceFiles } from "@/lib/runtime/tools/mongo-workspace";
 const maxPromptChars = 16 * 1024;
 const maxSynthesisChars = 96 * 1024;
 
@@ -18,20 +16,7 @@ function id(prefix: string) { return `${prefix}_${randomUUID().replaceAll("-", "
 
 export const researchRoles = ["资料检索", "事实核验", "反方审查", "行业视角", "数据整理", "趋势分析", "案例比较", "风险评估"] as const;
 
-// Research workers are autonomous by design, but their tool surface remains
-// read-only. Python is allowed only as a sandbox calculation aid for CSV and
-// other uploaded text; write/edit and arbitrary shell commands still prompt.
-const researchWorkerPermission: Ruleset = [
-  { permission: "read", pattern: "*", action: "allow" },
-  { permission: "glob", pattern: "*", action: "allow" },
-  { permission: "grep", pattern: "*", action: "allow" },
-  { permission: "list", pattern: "*", action: "allow" },
-  { permission: "todo", pattern: "*", action: "allow" },
-  { permission: "bash", pattern: "python3 *", action: "allow" },
-  { permission: "bash", pattern: "python *", action: "allow" },
-  { permission: "bash", pattern: "awk *", action: "allow" },
-];
-
+// DSH supplies the read-only research tool set. Workspace policy still applies.
 async function waitForRun(sessionId: string, timeoutMs = 10 * 60_000) {
   const deadline = Date.now() + timeoutMs;
   let intervalMs = 500;
@@ -56,7 +41,9 @@ async function runChild(jobId: string, index: number): Promise<void> {
     const childRun = await RunModel.findOne({ runId: child.childRunId }).lean();
     budgetReserved = Boolean(childRun?.budgetReserved);
     if (!budgetReserved) budgetReserved = await reserveRunBudget(child.childRunId);
-    await getFrameworkRunner().prompt(child.childSessionId, { text: child.prompt, agent: "explore" });
+    const childSession = await defaultStore.getSession(child.childSessionId);
+    if (!childRun || !childSession) throw new Error("研究子任务不存在");
+    if (childRun.status === "created") await dispatchTask(childSession, childRun, { text: child.prompt, agent: "explore" });
     const run = await waitForRun(child.childSessionId);
     const text = run?.status === "succeeded" ? finalAssistantText(await defaultStore.getMessages(child.childSessionId)) : null;
     if (!run || run.status !== "succeeded") throw new Error("研究子任务执行失败");
@@ -103,7 +90,9 @@ export async function runWideResearch(jobId: string): Promise<void> {
   const evidence = completed.children.map((child) => `## ${child.role}\n状态: ${child.status}\n${child.summary ?? child.error ?? "无结果"}`).join("\n\n").slice(0, maxSynthesisChars);
   const synthesisPrompt = `你负责综合一项广泛研究。原始问题：\n${completed.question}\n\n以下是多个独立研究角色的结果，请去重、标注不确定性、指出冲突，并给出结构清晰的最终结论。\n\n${evidence}`;
   try {
-    await getFrameworkRunner().prompt(completed.parentSessionId, { text: synthesisPrompt });
+    const parent = await defaultStore.getSession(completed.parentSessionId);
+    if (!parentRun || !parent) throw new Error("研究任务不存在");
+    if (parentRun.status === "created") await dispatchTask(parent, parentRun, { text: synthesisPrompt, research: true });
     const run = await waitForRun(completed.parentSessionId);
     await WideResearchJobModel.updateOne({ researchJobId: jobId, leaseOwner: owner }, { $set: { status: run?.status === "succeeded" ? "succeeded" : "failed", synthesisStatus: run?.status === "succeeded" ? "succeeded" : "failed", synthesisFinishedAt: new Date(), leaseOwner: null, leaseExpiresAt: null, ...(run?.status !== "succeeded" ? { error: "综合任务执行失败" } : {}) } });
     await TaskModel.updateOne({ taskId: completed.parentTaskId }, { $set: { source: "research" } });
@@ -121,7 +110,7 @@ export async function dispatchDueWideResearch(input: { limit?: number } = {}) {
 export async function createWideResearch(input: { userId: string; workspaceId: string; projectId?: string | null; question: string; roles: string[]; maxConcurrency: number; sessionId: string; files?: Array<{ path: string; content: string }> }) {
   const workspace = await import("@/lib/workspaces").then(({ getWorkspace }) => getWorkspace(input.userId, input.workspaceId));
   if (!workspace) throw new Error("Workspace 不存在");
-  const session = await createFrameworkSession({ store: defaultStore, id: input.sessionId, userId: input.userId, workspaceId: input.workspaceId, agent: workspace.name, model: { providerId: "relay", modelId: workspace.defaultModel }, prompt: input.question, title: `广泛研究：${input.question.slice(0, 60)}`, permission: researchWorkerPermission });
+  const session = await createProductSession({ store: defaultStore, id: input.sessionId, userId: input.userId, workspaceId: input.workspaceId, agent: workspace.name, model: { providerId: "relay", modelId: workspace.defaultModel }, prompt: input.question, title: `广泛研究：${input.question.slice(0, 60)}` });
     for (const file of input.files ?? []) {
       await createMongoWorkspaceFiles({ userId: input.userId, workspaceId: input.workspaceId, sessionId: input.sessionId }).write({ path: file.path, content: file.content, author: "agent", summary: `研究资料 ${file.path}` });
     }
@@ -129,7 +118,7 @@ export async function createWideResearch(input: { userId: string; workspaceId: s
   const run = await createRunForTask({ task, session });
   const children = input.roles.map((role) => ({ childTaskId: "", childRunId: "", childSessionId: id("ses"), role, prompt: `你是“${role}”研究员。围绕以下问题独立工作，给出事实、来源线索、推理过程和不确定性：\n${input.question}`.slice(0, maxPromptChars), status: "queued" as const, summary: null, error: null, startedAt: null, finishedAt: null }));
   for (const child of children) {
-    const childSession = await createFrameworkSession({ store: defaultStore, id: child.childSessionId, userId: input.userId, workspaceId: input.workspaceId, parentId: session.id, agent: "explore", model: { providerId: "relay", modelId: workspace.defaultModel }, prompt: child.prompt, title: child.role, permission: researchWorkerPermission });
+    const childSession = await createProductSession({ store: defaultStore, id: child.childSessionId, userId: input.userId, workspaceId: input.workspaceId, parentId: session.id, agent: "explore", model: { providerId: "relay", modelId: workspace.defaultModel }, prompt: child.prompt, title: child.role });
     for (const file of input.files ?? []) {
       await createMongoWorkspaceFiles({ userId: input.userId, workspaceId: input.workspaceId, sessionId: child.childSessionId }).write({ path: file.path, content: file.content, author: "agent", summary: `研究资料 ${file.path}` });
     }

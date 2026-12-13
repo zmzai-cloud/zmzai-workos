@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { buildTaskSuggestions } from "@/lib/task-suggestions";
-import type { PersistedFrameworkEvent } from "@zmzai/agent-framework";
+import type { PersistedProductEvent } from "@/lib/runtime/events/manifest";
 
-function qaEvent(status: "passed" | "failed", failedMessages: string[] = []): PersistedFrameworkEvent {
+function qaEvent(status: "passed" | "failed", failedMessages: string[] = []): PersistedProductEvent {
   return {
     seq: 1,
     sessionId: "ses_1",
@@ -19,7 +19,7 @@ function qaEvent(status: "passed" | "failed", failedMessages: string[] = []): Pe
         },
       },
     },
-  } as unknown as PersistedFrameworkEvent;
+  } as unknown as PersistedProductEvent;
 }
 
 describe("buildTaskSuggestions", () => {

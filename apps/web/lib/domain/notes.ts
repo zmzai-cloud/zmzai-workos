@@ -1,3 +1,4 @@
+import { agentScope } from "./agent-scope";
 import { z } from "zod";
 import type { ClientSession } from "mongoose";
 
@@ -106,8 +107,8 @@ export async function createNote(userId: string, input: z.output<typeof noteCrea
   return toView(doc)!;
 }
 
-export async function getNote(userId: string, noteId: string, session?: ClientSession): Promise<NoteView | null> {
-  const query = NoteModel.findOne({ userId, noteId });
+export async function getNote(userId: string, noteId: string, session?: ClientSession, workspaceId?: string | null): Promise<NoteView | null> {
+  const query = NoteModel.findOne({ userId, noteId, ...agentScope(workspaceId) });
   const doc = await (session ? query.session(session) : query).lean();
   return toView(doc);
 }
@@ -118,14 +119,15 @@ export async function updateNote(
   revision: number,
   patch: z.output<typeof noteUpdateInput>,
   session?: ClientSession,
+  workspaceId?: string | null,
 ): Promise<NoteView> {
   const updated = await NoteModel.findOneAndUpdate(
-    { userId, noteId, revision },
+    { userId, noteId, revision, ...agentScope(workspaceId) },
     { $set: { ...(patch.title !== undefined ? { title: patch.title } : {}), ...(patch.markdown !== undefined ? { markdown: patch.markdown } : {}) }, $inc: { revision: 1 } },
     { new: true, ...(session ? { session } : {}) },
   ).lean();
   if (!updated) {
-    const current = await getNote(userId, noteId, session);
+    const current = await getNote(userId, noteId, session, workspaceId);
     if (!current) throw new Error("NOTE_NOT_FOUND");
     throw new RevisionConflictError(current);
   }

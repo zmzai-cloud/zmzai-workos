@@ -1,6 +1,6 @@
 import { MemoryRunStateModel, type MemoryRunStateRecord } from "@/models/memory-run-state";
-import { notifyEventLogListeners } from "@zmzai/agent-framework";
-import { appendMemoryEventToMongo } from "@/framework/core/events/mongo-event-log";
+import { notifyEventLogListeners } from "@/lib/runtime/events/subscription";
+import { appendMemoryEventToMongo } from "@/lib/runtime/events/mongo-event-log";
 import { RETENTION_STALE_MS } from "@/lib/memory/provider";
 
 export type MemoryHitPreview = { memoryId?: string; text: string };

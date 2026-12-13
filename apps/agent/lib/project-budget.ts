@@ -30,7 +30,14 @@ export async function reserveWorkspaceRun(input: { workspaceId: string; userId: 
     { workspaceId: input.workspaceId, userId: ownerId },
     { $setOnInsert: { workspaceId: input.workspaceId, userId: ownerId, maxConcurrentRuns: 8, monthlyTokenBudget: 0, usedTokens: 0, usagePeriod: currentPeriod, reservedRuns: 0 } },
     { upsert: true, new: true },
-  ).lean();
+  ).lean().catch(async (error: unknown) => {
+    // Concurrent first runs may both attempt the initial upsert. Only accept
+    // the winner under the same owner and still perform the atomic reservation.
+    if (!isDuplicateKey(error)) throw error;
+    const existing = await WorkspaceBudgetPolicyModel.findOne({ workspaceId: input.workspaceId, userId: ownerId }).lean();
+    if (!existing) throw error;
+    return existing;
+  });
   if (policy.usagePeriod !== currentPeriod) {
     await WorkspaceBudgetPolicyModel.updateOne({ workspaceId: input.workspaceId, userId: ownerId }, { $set: { usagePeriod: currentPeriod, usedTokens: 0 } });
     policy.usedTokens = 0;
@@ -80,7 +87,7 @@ function isDuplicateKey(error: unknown): boolean {
 }
 
 /** Projects the final assistant usage event exactly once. The event id is the
- * framework event id, so replaying an event cannot inflate the project total. */
+ * session event id, so replaying an event cannot inflate the project total. */
 export async function recordProjectTokenUsage(input: {
   eventId: string;
   sessionId: string;
@@ -232,7 +239,7 @@ async function settledRelayUsage(runId: string): Promise<{ usageCount: number; t
 }
 
 /**
- * Reconciles the immediate framework-event projection with Relay's settled
+ * Reconciles the immediate session-event projection with Relay's settled
  * ledger. The correction is stored by run id, therefore a terminal event can
  * be replayed and this function can be retried without changing the budget
  * twice. A missing Relay record is normal for locally failed calls.
@@ -252,7 +259,7 @@ export async function reconcileProjectRelayUsage(runId: string): Promise<{ recon
     { $group: { _id: null, totalTokens: { $sum: "$totalTokens" } } },
   ]).then((rows) => nonNegative(rows[0]?.totalTokens));
   // Relay may still be settling the final streaming Usage document while the
-  // framework has already reached idle. Never erase a visible projection just
+  // session has already reached idle. Never erase a visible projection just
   // because the authoritative ledger is a few milliseconds behind.
   if (relay.totalTokens === 0 && projected > 0 && settled.usageCount !== 0) return { reconciled: false, deltaTokens: 0 };
   const project = await ProjectModel.findOne({ projectId: task.projectId }).select({ userId: 1 }).lean();

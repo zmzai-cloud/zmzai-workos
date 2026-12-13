@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("@/config/env", () => ({ getServerEnvironment: m.env }));
 vi.mock("@/lib/database/mongodb", () => ({ connectMongo: vi.fn() }));
-vi.mock("@/framework/core/session/mongo-models", () => ({ FrameworkSessionModel: { find: m.listSessions } }));
+vi.mock("@/lib/runtime/session/mongo-models", () => ({ ProductSessionModel: { find: m.listSessions } }));
 vi.mock("@/models/workspace", () => ({ WorkspaceModel: { find: m.workspaceFind } }));
 vi.mock("@/models/run", () => ({ RunModel: { find: m.runFind } }));
 

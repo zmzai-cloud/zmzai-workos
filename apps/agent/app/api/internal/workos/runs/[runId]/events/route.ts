@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { subscribeFrameworkEvents } from "@/framework/core/events/bus";
-import { FrameworkEventModel } from "@/framework/core/events/mongo-models";
+import { subscribeProductEvents } from "@/lib/runtime/events/bus";
+import { ProductEventModel } from "@/lib/runtime/events/mongo-models";
 import { connectMongo } from "@/lib/database/mongodb";
 import { isWorkosServiceAuthorized, isWorkosUserId } from "@/lib/workos-service-auth";
 import { getOwnedWorkosSession } from "@/lib/workos-session-access";
@@ -19,14 +19,14 @@ export const dynamic = "force-dynamic";
  *  兜底取全局最后一条（正是该 Run 所属任务的起点）。 */
 async function currentRunStartSeq(sessionId: string, runCreatedAt: Date): Promise<number> {
   for (let attempt = 0; attempt < 10; attempt++) {
-    const bounded = await FrameworkEventModel.findOne(
+    const bounded = await ProductEventModel.findOne(
       { sessionId, type: "message.updated", "data.message.role": "user", at: { $gte: runCreatedAt } },
       { seq: 1 },
     ).sort({ seq: -1 }).lean();
     if (bounded) return bounded.seq - 1;
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
-  const last = await FrameworkEventModel.findOne(
+  const last = await ProductEventModel.findOne(
     { sessionId, type: "message.updated", "data.message.role": "user" },
     { seq: 1 },
   ).sort({ seq: -1 }).lean();
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ run
   if (!run) return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });
   const session = await getOwnedWorkosSession(run.sessionId, userId);
   if (!session || session.workspaceId !== run.workspaceId) return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });
-  const sinceSeq = fromRunStart ? await currentRunStartSeq(session.id, run.createdAt) : Number(rawSeq);
+  const sinceSeq = fromRunStart ? run.dshStartSeq ?? await currentRunStartSeq(session.id, run.createdAt) : Number(rawSeq);
   const encoder = new TextEncoder();
   const abort = new AbortController();
   const onAbort = () => abort.abort();
@@ -54,8 +54,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ run
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        for await (const event of subscribeFrameworkEvents(session.id, { sinceSeq, signal: abort.signal })) {
+        for await (const event of subscribeProductEvents(session.id, { sinceSeq, signal: abort.signal })) {
           controller.enqueue(encoder.encode(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify({ ...event.data, _seq: event.seq, _at: event.at })}\n\n`));
+          if (fromRunStart && (event.type === "session.error" || (event.type === "session.status" && event.data.status === "idle"))) break;
         }
       } catch {
         // Abort or durable-store failure: close without disclosing event data.

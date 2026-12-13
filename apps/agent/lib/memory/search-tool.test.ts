@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ToolContext } from "@zmzai/agent-framework";
+import type { ToolContext } from "@/lib/runtime/tools/context";
 
 const mocks = vi.hoisted(() => ({
   isMemoryConfigured: vi.fn(() => true),

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import type { PersistedFrameworkEvent, SessionInfo } from "@zmzai/agent-framework";
+import type { PersistedProductEvent } from "@/lib/runtime/events/manifest";
+import type { SessionInfo } from "@/lib/runtime/session/types";
 
 import { RunModel, type RunRecord } from "@/models/run";
 import { TaskModel, type TaskRecord } from "@/models/task";
@@ -27,9 +28,9 @@ function isDuplicateKey(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === 11000;
 }
 
-export async function createTaskForSession(input: { session: SessionInfo; goal?: string; title?: string; projectId?: string | null; source?: "chat" | "automation" | "api" | "webhook" | "slack" | "email" | "research"; outputSchema?: Record<string, unknown> | null }): Promise<TaskRecord> {
-  const task = await TaskModel.create({
-    taskId: taskId(),
+export async function createTaskForSession(input: { session: SessionInfo; taskIdOverride?: string; goal?: string; title?: string; projectId?: string | null; source?: "chat" | "automation" | "api" | "webhook" | "slack" | "email" | "research"; outputSchema?: Record<string, unknown> | null }): Promise<TaskRecord> {
+  const draft = {
+    taskId: input.taskIdOverride ?? taskId(),
     workspaceId: input.session.workspaceId,
     projectId: input.projectId ?? null,
     userId: input.session.userId,
@@ -41,7 +42,10 @@ export async function createTaskForSession(input: { session: SessionInfo; goal?:
     activeRunId: null,
     latestRunId: null,
     version: 1,
-  });
+  } as const;
+  const task = input.taskIdOverride
+    ? await TaskModel.findOneAndUpdate({ taskId: draft.taskId }, { $setOnInsert: draft }, { upsert: true, returnDocument: "after" })
+    : await TaskModel.create(draft);
   if (input.projectId) {
     void ProjectActivityModel.create({
       activityId: `act_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
@@ -182,10 +186,10 @@ export async function activeRunIdForSession(sessionId: string): Promise<string> 
   return run?.runId ?? sessionId;
 }
 
-/** Resolve the product Run at the framework's actual attempt start. Queued
+/** Resolve the product Run at the start of a queued attempt. Queued
  * prompts bypass the HTTP prompt route, so after the previous Run terminates
- * this creates their new Run. Sessions without a product Task stay framework-only. */
-export async function ensureRunForFrameworkAttempt(session: SessionInfo): Promise<RunRecord | null> {
+ * this creates their new Run. Sessions without a product Task stay session-only. */
+export async function ensureRunForQueuedPrompt(session: SessionInfo): Promise<RunRecord | null> {
   const active = await RunModel.findOne({ sessionId: session.id, active: true }).sort({ createdAt: -1 }).lean();
   if (active) return active as RunRecord;
   const task = await taskForSession(session.id);
@@ -245,6 +249,19 @@ async function updateTaskFromRun(run: RunRecord, status: RunStatus): Promise<voi
 export async function transitionRunForSession(sessionId: string, next: RunStatus, terminalReason?: string): Promise<RunRecord | null> {
   const current = await RunModel.findOne({ sessionId, active: true }).sort({ createdAt: -1 });
   if (!current) return null;
+  if (current.dshPhase && current.status !== "paused" && current.status !== "waiting_input" &&
+      (next === "cancelled" || next === "paused")) {
+    // Older task/Quill endpoints must also let the worker drain before releasing the run.
+    return RunModel.findOneAndUpdate(
+      { runId: current.runId, active: true, dshPhase: { $in: ["running", next === "paused" ? "pausing" : "stopping"] } },
+      { $set: { dshPhase: next === "paused" ? "pausing" : "stopping" } }, { new: true },
+    ).lean();
+  }
+  if (current.dshPhase === "pausing" && (next === "succeeded" || next === "failed")) next = "paused";
+  if (current.dshPhase === "stopping" && (next === "succeeded" || next === "failed")) {
+    next = "cancelled";
+    terminalReason = "用户停止生成";
+  }
   const from = current.status as RunStatus;
   if (from === next) return current.toObject() as RunRecord;
   if (!canTransitionRun(from, next)) return current.toObject() as RunRecord;
@@ -263,6 +280,7 @@ export async function transitionRunForSession(sessionId: string, next: RunStatus
   const updated = await RunModel.findOneAndUpdate({ runId: current.runId, status: from, active: true }, { $set: set }, { new: true }).lean();
   if (!updated) return null;
   await updateTaskFromRun(updated as RunRecord, next);
+  if (["paused", "waiting_input", "cancelled"].includes(next) && updated.dshPhase) await releaseRunBudget(updated.runId);
   return updated as RunRecord;
 }
 
@@ -274,14 +292,13 @@ export async function pauseRunForSession(sessionId: string, reason = "用户暂�
   return transitionRunForSession(sessionId, "paused", reason);
 }
 
-export async function projectFrameworkEvent(event: PersistedFrameworkEvent): Promise<void> {
+export async function projectProductEvent(event: PersistedProductEvent): Promise<void> {
   if (event.type === "session.status") {
     if (event.data.status === "running") await transitionRunForSession(event.sessionId, "running");
     if (event.data.status === "waiting_permission") await transitionRunForSession(event.sessionId, "waiting_approval");
     if (event.data.status === "waiting_input") await transitionRunForSession(event.sessionId, "waiting_input");
-    // `idle` is only a legacy framework terminal signal. It is converted here
-    // for B0 compatibility; P0 will replace it with an explicit terminal event.
-    if (event.data.status === "idle") await transitionRunForSession(event.sessionId, "succeeded", "framework_idle");
+    // Pause and cancellation override idle while the DSH worker drains.
+    if (event.data.status === "idle") await transitionRunForSession(event.sessionId, "succeeded", "session_idle");
     return;
   }
   if (event.type === "session.error") {

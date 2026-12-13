@@ -2,15 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   currentUser: vi.fn(),
-  getFrameworkRegistry: vi.fn(),
+  getAgentProfiles: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: mocks.currentUser }));
 vi.mock("@/lib/api-error", () => ({
   unauthenticated: () => new Response(JSON.stringify({ code: "UNAUTHENTICATED" }), { status: 401 }),
 }));
-vi.mock("@/framework/server/context", () => ({
-  getFrameworkRegistry: mocks.getFrameworkRegistry,
+vi.mock("@/lib/workos-dsh/profiles", () => ({
+  getAgentProfiles: mocks.getAgentProfiles,
 }));
 
 import { GET } from "@/app/api/quill/agents/route";
@@ -28,7 +28,7 @@ describe("GET /api/quill/agents", () => {
 
   it("returns registered agents", async () => {
     mocks.currentUser.mockResolvedValue({ id: "user_1" });
-    mocks.getFrameworkRegistry.mockReturnValue({
+    mocks.getAgentProfiles.mockReturnValue({
       list: () => [
         { name: "default", description: "Default agent", mode: "auto" },
         { name: "researcher", description: "Research agent", mode: "ask" },
@@ -44,7 +44,7 @@ describe("GET /api/quill/agents", () => {
 
   it("returns empty array when no agents registered", async () => {
     mocks.currentUser.mockResolvedValue({ id: "user_1" });
-    mocks.getFrameworkRegistry.mockReturnValue({ list: () => [] });
+    mocks.getAgentProfiles.mockReturnValue({ list: () => [] });
     const res = await GET();
     const body = await res.json();
     expect(body.agents).toEqual([]);

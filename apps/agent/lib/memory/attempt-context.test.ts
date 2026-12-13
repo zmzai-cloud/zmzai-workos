@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionInfo } from "@zmzai/agent-framework";
+import type { SessionInfo } from "@/lib/runtime/session/types";
 
 const mocks = vi.hoisted(() => ({
-  ensureRunForFrameworkAttempt: vi.fn(),
+  ensureRunForQueuedPrompt: vi.fn(),
   recallMemoryContext: vi.fn(),
   retainWithOutcome: vi.fn(),
   recordMemoryEvent: vi.fn(),
   recordRetentionTransition: vi.fn(),
 }));
 
-vi.mock("@/lib/task-run-control", () => ({ ensureRunForFrameworkAttempt: mocks.ensureRunForFrameworkAttempt }));
+vi.mock("@/lib/task-run-control", () => ({ ensureRunForQueuedPrompt: mocks.ensureRunForQueuedPrompt }));
 vi.mock("./recall-context", () => ({ recallMemoryContext: mocks.recallMemoryContext }));
 vi.mock("./provider", () => ({ getMemoryProvider: () => ({ retainWithOutcome: mocks.retainWithOutcome }), isMemoryConfigured: () => true }));
 vi.mock("./events", () => ({ recordMemoryEvent: mocks.recordMemoryEvent, recordRetentionTransition: mocks.recordRetentionTransition }));
@@ -32,8 +32,8 @@ beforeEach(() => {
 });
 
 describe("memory attempt start", () => {
-  it("binds the product Run selected for each actual framework attempt, including a queued follow-up", async () => {
-    mocks.ensureRunForFrameworkAttempt
+  it("binds the product Run selected for each actual DSH attempt, including a queued follow-up", async () => {
+    mocks.ensureRunForQueuedPrompt
       .mockResolvedValueOnce({ runId: "run_1" })
       .mockResolvedValueOnce({ runId: "run_2" });
 
@@ -47,17 +47,17 @@ describe("memory attempt start", () => {
     await vi.waitFor(() => expect(mocks.retainWithOutcome).toHaveBeenCalledTimes(2));
     expect(mocks.retainWithOutcome.mock.calls.map(([call]) => JSON.parse(call.context).runId)).toEqual(["run_1", "run_2"]);
     expect(takeMemoryAttempt(session.id)).toBeNull();
-    expect(mocks.ensureRunForFrameworkAttempt).toHaveBeenCalledTimes(2);
+    expect(mocks.ensureRunForQueuedPrompt).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps framework-only mode best effort without creating a product Run", async () => {
+  it("keeps session-only mode best effort without creating a product Run", async () => {
     expect(await memoryContextForAttempt(session, "local prompt", false)).toBe("memory context");
     expect(takeMemoryAttempt(session.id)).toBeNull();
-    expect(mocks.ensureRunForFrameworkAttempt).not.toHaveBeenCalled();
+    expect(mocks.ensureRunForQueuedPrompt).not.toHaveBeenCalled();
   });
 
   it("uses the bound attempt in the actual recall callback and keeps model context when persistence fails", async () => {
-    mocks.ensureRunForFrameworkAttempt.mockResolvedValue({ runId: "run_exact" });
+    mocks.ensureRunForQueuedPrompt.mockResolvedValue({ runId: "run_exact" });
     mocks.recordMemoryEvent.mockRejectedValue(new Error("database down"));
     mocks.recallMemoryContext.mockImplementation(async (_session, _text, _provider, onReceipt) => {
       await onReceipt({ bankId: "ws_1", status: "hit", hits: [{ memoryId: "mem_1", text: "prefer staging first" }] });
@@ -71,7 +71,7 @@ describe("memory attempt start", () => {
   });
 
   it("records empty, unavailable, and disabled status for the same bound Run", async () => {
-    mocks.ensureRunForFrameworkAttempt.mockResolvedValue({ runId: "run_exact" });
+    mocks.ensureRunForQueuedPrompt.mockResolvedValue({ runId: "run_exact" });
     for (const status of ["empty", "unavailable", "disabled"] as const) {
       mocks.recallMemoryContext.mockImplementationOnce(async (_session, _text, _provider, onReceipt) => {
         await onReceipt({ bankId: "ws_1", status, hits: [] });
@@ -84,7 +84,7 @@ describe("memory attempt start", () => {
   });
 
   it("attributes queued recall receipts to each exact Run", async () => {
-    mocks.ensureRunForFrameworkAttempt
+    mocks.ensureRunForQueuedPrompt
       .mockResolvedValueOnce({ runId: "run_1" })
       .mockResolvedValueOnce({ runId: "run_2" });
     mocks.recallMemoryContext.mockImplementation(async (_session, _text, _provider, onReceipt) => {
@@ -96,7 +96,7 @@ describe("memory attempt start", () => {
   });
 
   it("does not wait for receipt persistence before returning model context", async () => {
-    mocks.ensureRunForFrameworkAttempt.mockResolvedValue({ runId: "run_exact" });
+    mocks.ensureRunForQueuedPrompt.mockResolvedValue({ runId: "run_exact" });
     mocks.recordMemoryEvent.mockImplementation(() => new Promise(() => undefined));
     mocks.recallMemoryContext.mockImplementation(async (_session, _text, _provider, onReceipt) => {
       await onReceipt({ bankId: "ws_1", status: "hit", hits: [{ text: "fact" }] });

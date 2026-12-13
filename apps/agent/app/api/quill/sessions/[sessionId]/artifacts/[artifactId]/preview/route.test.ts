@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: mocks.currentUser }));
-vi.mock("@/framework/core/runtime/runner", () => ({ defaultStore: { getSession: mocks.getSession } }));
+vi.mock("@/lib/runtime/session/service", () => ({ defaultStore: { getSession: mocks.getSession } }));
 vi.mock("@/lib/project-access", () => ({ getSessionProjectAccess: mocks.sessionProjectAccess }));
 vi.mock("@/lib/artifact-access", () => ({ findArtifactForSession: mocks.findArtifactForSession }));
 vi.mock("@/lib/artifact-storage", () => ({ openArtifactStream: mocks.openArtifactStream }));
