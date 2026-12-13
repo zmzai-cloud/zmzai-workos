@@ -1,4 +1,5 @@
-import type { ToolDef, ToolContext } from "@zmzai/agent-framework";
+import type { ToolDef } from "@/lib/runtime/tools/def";
+import type { ToolContext } from "@/lib/runtime/tools/context";
 
 // The host supplies identity only. Workspace tools cannot depend on a runtime's
 // shell, filesystem, or model callbacks.

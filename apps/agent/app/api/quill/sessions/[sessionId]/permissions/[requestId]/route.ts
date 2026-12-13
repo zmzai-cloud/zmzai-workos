@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { apiError, unauthenticated } from "@/lib/api-error";
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { projectActions } from "@/lib/workos-dsh/tools";
 import { projectApprovalReply } from "@/lib/approval-projection";
 import { canEditProject, getProjectAccess } from "@/lib/project-access";
 import { ApprovalRequestModel } from "@/models/approval";
@@ -35,13 +35,21 @@ export async function POST(request: NextRequest, context: { params: Promise<{ se
   const approval = run
     ? await ApprovalRequestModel.findOne({ requestId, taskId: task.taskId, runId: run.runId, status: "pending" }).lean()
     : null;
-  if (!approval) return apiError("PERMISSION_REQUEST_NOT_FOUND", 404, "审批请求不存在或已处理");
+  if (!approval || !run?.active || run.dshPhase !== "running" || run.status !== "waiting_approval") return apiError("PERMISSION_REQUEST_NOT_FOUND", 404, "审批请求不存在或已处理");
 
   const parsed = replySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return apiError("INVALID_BODY", 400, "审批请求格式不正确");
 
-  const resolved = await getFrameworkRunner().replyPermission(sessionId, requestId, parsed.data.reply, parsed.data.feedback);
+  if (user.id !== run.userId && parsed.data.reply !== "reject" && !projectActions.has(approval.action)) {
+    return apiError("OWNER_REQUIRED", 403, "该操作需要任务所有者确认");
+  }
+  if (parsed.data.reply === "always" && approval.action !== "connector") {
+    return apiError("INVALID_REPLY", 400, "本操作只可单次确认");
+  }
+  const resolved = await projectApprovalReply(
+    { sessionId, requestId, reply: parsed.data.reply, decidedBy: user.id, feedback: parsed.data.feedback },
+    { taskId: task.taskId, runId: run.runId, requesterId: run.userId, action: approval.action },
+  );
   if (!resolved) return apiError("PERMISSION_REQUEST_NOT_FOUND", 404, "审批请求不存在或已处理");
-  await projectApprovalReply({ sessionId, requestId, reply: parsed.data.reply, decidedBy: user.id, feedback: parsed.data.feedback });
   return NextResponse.json({ resolved: true }, { headers: { "cache-control": "no-store" } });
 }

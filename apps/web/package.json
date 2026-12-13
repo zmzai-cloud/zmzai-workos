@@ -22,7 +22,6 @@
     "@tiptap/pm": "3.31.4",
     "@tiptap/react": "3.31.4",
     "@tiptap/starter-kit": "3.31.4",
-    "@zmzai/agent-framework": "0.18.0",
     "@zmzai/db": "^0.1.0",
     "@zmzai/theme": "^0.9.10",
     "ai": "^7.0.152",

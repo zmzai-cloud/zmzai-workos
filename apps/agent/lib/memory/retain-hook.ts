@@ -1,4 +1,4 @@
-import type { LifecycleHook, RunTranscriptMessage } from "@zmzai/agent-framework";
+import type { LifecycleHook, RunTranscriptMessage } from "@/lib/runtime/session/lifecycle";
 
 import { takeMemoryAttempt } from "./attempt-run";
 import { formatRetainTranscript } from "./format";
@@ -31,7 +31,7 @@ export function createMemoryRetainHook(): LifecycleHook {
       void (async () => {
         if (!runId) {
           console.warn(`[memory] missing Run binding for session ${input.sessionId}`);
-          // Framework-only sessions keep best-effort retention. If a product
+          // Session-only sessions keep best-effort retention. If a product
           // Run exists, guessing its identity could write an orphaned fact.
           if (await RunModel.exists({ sessionId: input.sessionId })) return;
         }

@@ -1,8 +1,8 @@
 import { NextRequest } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/session";
-import { subscribeFrameworkEvents } from "@/framework/core/events/bus";
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { subscribeProductEvents } from "@/lib/runtime/events/bus";
+import { defaultStore } from "@/lib/runtime/session/service";
 import { getSessionProjectAccess } from "@/lib/project-access";
 
 export const runtime = "nodejs";
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ses
         }
       };
       try {
-        for await (const event of subscribeFrameworkEvents(sessionId, { sinceSeq: Number.isNaN(sinceSeq) ? 0 : sinceSeq, signal: request.signal })) {
+        for await (const event of subscribeProductEvents(sessionId, { sinceSeq: Number.isNaN(sinceSeq) ? 0 : sinceSeq, signal: request.signal })) {
           send(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify({ ...event.data, _seq: event.seq, _at: event.at })}\n\n`);
         }
       } catch {

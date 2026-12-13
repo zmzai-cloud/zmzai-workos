@@ -157,8 +157,8 @@ export async function deleteWorkspace(userId: string, workspaceId: string): Prom
   if (!workspace) return false;
 
   const [
-    { FrameworkSessionModel, FrameworkMessageModel, FrameworkPartModel },
-    { FrameworkEventModel, FrameworkSeqModel },
+    { ProductSessionModel, ProductMessageModel, ProductPartModel },
+    { ProductEventModel, ProductSeqModel },
     { deleteRunArtifacts },
     { WorkspaceSkillModel },
     { WorkspacePluginModel },
@@ -188,8 +188,8 @@ export async function deleteWorkspace(userId: string, workspaceId: string): Prom
     { WebhookDeliveryModel },
     { AgentApiKeyModel },
   ] = await Promise.all([
-    import("@/framework/core/session/mongo-models"),
-    import("@/framework/core/events/mongo-models"),
+    import("@/lib/runtime/session/mongo-models"),
+    import("@/lib/runtime/events/mongo-models"),
     import("@/lib/artifact-storage"),
     import("@/models/workspace-skill"),
     import("@/models/workspace-plugin"),
@@ -220,7 +220,7 @@ export async function deleteWorkspace(userId: string, workspaceId: string): Prom
     import("@/models/agent-api-key"),
   ]);
 
-  const sessions = await FrameworkSessionModel.find({ workspaceId }).select({ sessionId: 1 }).lean();
+  const sessions = await ProductSessionModel.find({ workspaceId }).select({ sessionId: 1 }).lean();
   const sessionIds = sessions.map((session) => session.sessionId);
   const runs = await RunModel.find({ workspaceId }).select({ runId: 1, taskId: 1 }).lean();
   const runIds = runs.map((run) => run.runId);
@@ -231,13 +231,13 @@ export async function deleteWorkspace(userId: string, workspaceId: string): Prom
   await Promise.all(artifactRunIds.map((runId) => deleteRunArtifacts(runId).catch(() => undefined)));
   if (sessionIds.length) {
     await Promise.all([
-      FrameworkMessageModel.deleteMany({ sessionId: { $in: sessionIds } }),
-      FrameworkPartModel.deleteMany({ sessionId: { $in: sessionIds } }),
-      FrameworkEventModel.deleteMany({ sessionId: { $in: sessionIds } }),
-      FrameworkSeqModel.deleteMany({ sessionId: { $in: sessionIds } }),
+      ProductMessageModel.deleteMany({ sessionId: { $in: sessionIds } }),
+      ProductPartModel.deleteMany({ sessionId: { $in: sessionIds } }),
+      ProductEventModel.deleteMany({ sessionId: { $in: sessionIds } }),
+      ProductSeqModel.deleteMany({ sessionId: { $in: sessionIds } }),
     ]);
   }
-  await FrameworkSessionModel.deleteMany({ workspaceId });
+  await ProductSessionModel.deleteMany({ workspaceId });
 
   await Promise.all([
     CheckpointModel.deleteMany({ runId: { $in: runIds } }),

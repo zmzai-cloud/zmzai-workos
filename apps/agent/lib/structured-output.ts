@@ -1,4 +1,4 @@
-import type { MessageWithParts } from "@zmzai/agent-framework";
+import type { MessageWithParts } from "@/lib/runtime/session/types";
 
 type JsonObject = Record<string, unknown>;
 

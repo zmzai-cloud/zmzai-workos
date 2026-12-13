@@ -1,4 +1,4 @@
-import type { SessionInfo } from "@zmzai/agent-framework";
+import type { SessionInfo } from "@/lib/runtime/session/types";
 
 import { formatMemoryContextWithFacts } from "./format";
 import { getMemoryProvider, isMemoryConfigured, type MemoryProvider, type MemoryRecallHit } from "./provider";

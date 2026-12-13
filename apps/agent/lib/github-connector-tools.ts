@@ -79,7 +79,7 @@ const repositorySchema = z.string().trim().regex(/^[A-Za-z0-9._-]{1,100}$/, "Git
 const filePathSchema = z.string().trim().min(1).max(500).refine((value) => !value.startsWith("/") && !value.split("/").includes(".."), "文件路径不能包含上级目录");
 
 /** Read-only GitHub capabilities. Each request still passes through the
- * framework's connector permission gate, so OAuth never becomes silent access. */
+ * host's connector permission gate, so OAuth never becomes silent access. */
 export function githubConnectorTools(input: GithubConnectorInput): WorkspaceTool[] {
   return [
     {

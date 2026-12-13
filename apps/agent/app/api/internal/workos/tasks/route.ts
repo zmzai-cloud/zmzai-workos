@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { isWorkosServiceAuthorized } from "@/lib/workos-service-auth";
-import { createFrameworkSession, defaultStore } from "@/framework/core/runtime/runner";
+import { createProductSession, defaultStore } from "@/lib/runtime/session/service";
 import { ensureWorkosCreationIndexes, startWorkosRun } from "@/lib/workos-dsh/run";
 import { connectMongo } from "@/lib/database/mongodb";
 import { IdempotencyError, claimIdempotency } from "@/lib/idempotency";
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
   let session = await defaultStore.getSession(claim.resourceId);
   if (!session) {
     try {
-      session = await createFrameworkSession({
+      session = await createProductSession({
         store: defaultStore,
         id: claim.resourceId,
         userId: data.userId,

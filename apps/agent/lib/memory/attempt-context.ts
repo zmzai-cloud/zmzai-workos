@@ -1,6 +1,6 @@
-import type { SessionInfo } from "@zmzai/agent-framework";
+import type { SessionInfo } from "@/lib/runtime/session/types";
 
-import { ensureRunForFrameworkAttempt } from "@/lib/task-run-control";
+import { ensureRunForQueuedPrompt } from "@/lib/task-run-control";
 
 import { beginMemoryAttempt, getMemoryAttempt } from "./attempt-run";
 import { recordMemoryEvent } from "./events";
@@ -28,7 +28,7 @@ function recordRecallReceipt(session: SessionInfo, receipt: MemoryRecallReceipt)
 export async function memoryContextForAttempt(session: SessionInfo, text: string, productRuns: boolean): Promise<string | undefined> {
   if (productRuns) {
     try {
-      const run = await ensureRunForFrameworkAttempt(session);
+      const run = await ensureRunForQueuedPrompt(session);
       if (run) beginMemoryAttempt(session.id, run.runId);
     } catch {
       // Memory remains best-effort if the product Run cannot be resolved.

@@ -6,7 +6,7 @@ function currentPeriodStart(now = new Date()): Date {
 }
 
 /** Reconciles recent terminal Project runs after a worker restart or lost
- * framework terminal event. The per-run reconciliation record makes this
+ * session terminal event. The per-run reconciliation record makes this
  * bounded scan safe to repeat from cron. */
 export async function reconcileRecentProjectUsage(input: { limit?: number } = {}) {
   const runs = await RunModel.find({

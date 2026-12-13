@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   findOne: vi.fn(),
   ensureRunForPrompt: vi.fn(),
-  getFrameworkRunner: vi.fn(),
+  dispatchTask: vi.fn(),
   getProjectAccess: vi.fn(),
   canRunProject: vi.fn(),
 }));
@@ -16,11 +16,11 @@ vi.mock("@/lib/api-error", () => ({
   apiError: (code: string, status: number, message: string) => new Response(JSON.stringify({ code, message }), { status }),
   unauthenticated: () => new Response(JSON.stringify({ code: "UNAUTHENTICATED" }), { status: 401 }),
 }));
-vi.mock("@/framework/core/runtime/runner", () => ({
+vi.mock("@/lib/runtime/session/service", () => ({
   defaultStore: { getSession: mocks.getSession },
 }));
-vi.mock("@/framework/server/context", () => ({
-  getFrameworkRunner: mocks.getFrameworkRunner,
+vi.mock("@/lib/workos-dsh/dispatch", () => ({
+  dispatchTask: mocks.dispatchTask,
 }));
 vi.mock("@/lib/task-run-control", () => ({
   ensureRunForPrompt: mocks.ensureRunForPrompt,
@@ -56,7 +56,7 @@ beforeEach(() => {
   mocks.findOne.mockReturnValue({ sort: vi.fn().mockReturnValue({ lean: vi.fn().mockResolvedValue(null) }) });
   mocks.ensureRunForPrompt.mockResolvedValue({ task: { taskId: "task_1" }, run: { runId: "run_1" } });
   promptRunner.mockResolvedValue({ queued: true });
-  mocks.getFrameworkRunner.mockReturnValue({ prompt: promptRunner });
+  mocks.dispatchTask.mockImplementation(promptRunner);
 });
 
 describe("POST /api/quill/sessions/.../prompt", () => {
@@ -88,7 +88,7 @@ describe("POST /api/quill/sessions/.../prompt", () => {
     expect(body.accepted).toBe(true);
     expect(body.queued).toBe(true);
     expect(body.task.taskId).toBe("task_1");
-    expect(promptRunner).toHaveBeenCalledWith("sess_1", expect.objectContaining({ text: "Hello agent" }));
+    expect(promptRunner).toHaveBeenCalledWith(expect.objectContaining({ userId: "user_1" }), { runId: "run_1" }, expect.objectContaining({ text: "Hello agent" }));
   });
 
   it("passes agent and images when provided", async () => {
@@ -96,7 +96,7 @@ describe("POST /api/quill/sessions/.../prompt", () => {
     const images = [{ url: "data:image/png;base64,abc", mediaType: "image/png" }];
     const res = await POST(promptReq("sess_1", promptBody({ agent: "researcher", images })), ctx());
     expect(res.status).toBe(202);
-    expect(promptRunner).toHaveBeenCalledWith("sess_1", expect.objectContaining({
+    expect(promptRunner).toHaveBeenCalledWith(expect.objectContaining({ userId: "user_1" }), { runId: "run_1" }, expect.objectContaining({
       text: "Hello agent",
       agent: "researcher",
       images,

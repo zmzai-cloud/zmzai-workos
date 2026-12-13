@@ -4,8 +4,8 @@ import { z } from "zod";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { apiError, unauthenticated } from "@/lib/api-error";
-import { readFrameworkEvents } from "@/framework/core/events/bus";
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { readProductEvents } from "@/lib/runtime/events/bus";
+import { defaultStore } from "@/lib/runtime/session/service";
 import { RunModel } from "@/models/run";
 import { TaskModel } from "@/models/task";
 import { ApprovalGrantModel, ApprovalRequestModel } from "@/models/approval";
@@ -29,7 +29,7 @@ export async function GET(_: Request, context: { params: Promise<{ taskId: strin
   const sessionId = runs[0]?.sessionId;
   const session = sessionId ? await defaultStore.getSession(sessionId) : null;
   const messages = sessionId ? await defaultStore.getMessages(sessionId) : [];
-  const events = sessionId ? await readFrameworkEvents(sessionId, 0, 5_000) : [];
+  const events = sessionId ? await readProductEvents(sessionId, 0, 5_000) : [];
   const [approvals, grants, subagents] = await Promise.all([
     ApprovalRequestModel.find({ taskId }).sort({ createdAt: -1 }).lean(),
     ApprovalGrantModel.find({ taskId, revokedAt: null, expiresAt: { $gt: new Date() } }).sort({ expiresAt: 1 }).lean(),

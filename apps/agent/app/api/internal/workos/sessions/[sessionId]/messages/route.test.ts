@@ -6,10 +6,10 @@ vi.mock("@/lib/database/mongodb", () => ({ connectMongo: vi.fn() }));
 vi.mock("@/models/workspace", () => ({ WorkspaceModel: { findOne: m.workspace, find: m.workspaces } }));
 vi.mock("@/models/run", () => ({ RunModel: { findOne: m.run } }));
 vi.mock("@/models/task", () => ({ TaskModel: { deleteOne: m.deleteTask } }));
-vi.mock("@/framework/core/runtime/runner", () => ({ defaultStore: { getSession: m.session, getMessages: m.messages }, createFrameworkSession: m.createSession }));
+vi.mock("@/lib/runtime/session/service", () => ({ defaultStore: { getSession: m.session, getMessages: m.messages }, createProductSession: m.createSession }));
 vi.mock("@/lib/workos-dsh/run", () => ({ startWorkosRun: m.prompt }));
 vi.mock("@/lib/memory/run-state", () => ({ readMemoryRunState: m.read, settleStaleRetention: m.settle }));
-vi.mock("@/framework/core/events/bus", () => ({ subscribeFrameworkEvents: m.subscribe }));
+vi.mock("@/lib/runtime/events/bus", () => ({ subscribeProductEvents: m.subscribe }));
 vi.mock("@/lib/task-run-control", () => ({ taskForSession: m.task, createTaskForSession: m.createTask, createRunForTask: m.createRun }));
 vi.mock("@/lib/idempotency", () => ({ claimIdempotency: m.claim, IdempotencyError: class extends Error {} }));
 vi.mock("@/lib/active-session-run-index", () => ({ ensureActiveSessionRunIndex: m.ready }));
@@ -62,3 +62,10 @@ it("arbitrates two first messages when each creates a different Task", async () 
 });
 it("does not disguise an unrelated duplicate key as an active-Run conflict", async () => { m.run.mockReturnValue(chain(null)); m.createRun.mockRejectedValue(Object.assign(new Error("duplicate id"), { code: 11000, keyPattern: { runId: 1 } })); await expect(POST(req("", "secret", body), ctx)).rejects.toThrow("duplicate id"); expect(m.prompt).not.toHaveBeenCalled(); });
 it.each([{ userId, prompt: " " }, { userId: "invalid", prompt: "x" }, { userId, prompt: "x", extra: true }])("rejects malformed body", async body => { expect((await POST(req("", "secret", body), ctx)).status).toBe(400); });
+
+it("keeps a research follow-up read-only in the conversation view", async () => {
+  m.run.mockReturnValueOnce(chain(null)).mockReturnValue(chain({ ...run, dshMode: "research" }));
+  m.task.mockResolvedValue({ taskId: "task_1", userId, workspaceId: "ws_1", source: "research" });
+  expect((await POST(req("", "secret", body), ctx)).status).toBe(202);
+  expect(m.prompt).toHaveBeenCalledWith(session, expect.anything(), "Continue", undefined, { text: "Continue", research: true });
+});

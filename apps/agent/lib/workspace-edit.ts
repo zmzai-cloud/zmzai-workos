@@ -1,4 +1,4 @@
-/** Pure workspace text-edit + diff helpers, shared by the framework's
+/** Pure workspace text-edit + diff helpers, shared by the host's
  *  mongo-workspace (direct write/edit) and any code that renders a unified
  *  diff. Extracted from the legacy proposals module so the proposal-staging
  *  machinery could be retired without losing these. */

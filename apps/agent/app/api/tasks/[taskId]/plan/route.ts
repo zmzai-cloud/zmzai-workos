@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
-import { readFrameworkEvents } from "@/framework/core/events/bus";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { dispatchTask } from "@/lib/workos-dsh/dispatch";
+import { readProductEvents } from "@/lib/runtime/events/bus";
 import { apiError, unauthenticated } from "@/lib/api-error";
 import { canRunProject, getProjectAccess } from "@/lib/project-access";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -36,9 +36,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
 
   const latestRun = await RunModel.findOne({ taskId }).sort({ createdAt: -1 }).lean();
   if (!latestRun) return apiError("RUN_NOT_FOUND", 409, "任务尚未创建执行实例");
+  if (latestRun.dshMode && latestRun.dshMode !== "execution") return apiError("EXECUTION_REQUIRED", 409, "仅执行任务支持调整计划");
+  if (latestRun.active && (latestRun.status === "waiting_input" || latestRun.status === "paused" || latestRun.dshPhase !== "running")) {
+    return apiError("SESSION_BUSY", 409, "请先恢复任务再调整计划");
+  }
   const session = await defaultStore.getSession(latestRun.sessionId);
   if (!session) return apiError("SESSION_NOT_FOUND", 404, "任务会话不存在");
-  const events = await readFrameworkEvents(session.id, 0, 5_000);
+  const events = await readProductEvents(session.id, 0, 5_000);
   const latestTodoEvent = [...events].reverse().find((event) => event.type === "todo.updated");
   const todo = latestTodoEvent?.type === "todo.updated" ? latestTodoEvent.data.todos[parsed.data.index ?? -1] : undefined;
   if ((parsed.data.action === "skip" || parsed.data.action === "rerun") && !todo) return apiError("PLAN_STEP_NOT_FOUND", 404, "计划步骤不存在");
@@ -51,6 +55,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
   const control = await ensureRunForPrompt(session, text, {
     ...(latestRun.status === "succeeded" || latestRun.status === "failed" || latestRun.status === "cancelled" ? { forceNewRun: true, parentRunId: latestRun.runId, resumeCheckpointId: latestRun.latestCheckpointId } : {}),
   });
-  const result = await getFrameworkRunner().prompt(session.id, { text });
+  const result = await dispatchTask(session, control.run, { text });
   return NextResponse.json({ accepted: true, queued: result.queued, task: control.task, run: control.run }, { status: 202, headers: { "cache-control": "no-store" } });
 }

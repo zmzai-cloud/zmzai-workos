@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Badge, Button, Card, EmptyState, Icon, IconButton, Input, PageHeader, Select as ThemeSelect, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@zmzai/theme";
-import { LoginGate, useLoggedIn, WorkbenchRail } from "@/framework/client/workbench-rail";
+import { LoginGate, useLoggedIn, WorkbenchRail } from "@/components/workbench/workbench-rail";
 
 type Artifact = { artifactId: string; title: string; path: string; tags: string[]; version: number; qualityStatus: "not_applicable" | "pending" | "passed" | "failed"; shared: boolean; shareExpiresAt: string | null; bytes: number; contentType: string; createdAt: string; taskId: string | null; taskTitle: string | null; projectIds?: string[]; downloadUrl: string | null; previewUrl: string | null };
 type ProjectOption = { projectId: string; name: string };

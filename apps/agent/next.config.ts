@@ -17,8 +17,7 @@ const nextConfig: NextConfig = {
   },
   transpilePackages: ["@zmzai/db", "@zmzai/theme", "@zmzai/contracts"],
   webpack: (config) => {
-    // The framework package's ESM source imports use .js extensions (NodeNext
-    // style); map them back to .ts so webpack resolves the source directly.
+    // Shared ZMZAI packages publish TypeScript with NodeNext .js specifiers.
     config.resolve.extensionAlias = {
       ...(config.resolve.extensionAlias ?? {}),
       ".js": [".ts", ".tsx", ".js"],

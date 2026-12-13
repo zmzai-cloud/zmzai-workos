@@ -60,7 +60,7 @@ describe("project budget", () => {
     expect(mocks.policyFindOneAndUpdate.mock.calls[1][0]).toMatchObject({ $or: [{ monthlyTokenBudget: 0 }, { usedTokens: { $lt: 100 } }] });
   });
 
-  it("does not increment usage when the framework event was already projected", async () => {
+  it("does not increment usage when the session event was already projected", async () => {
     mocks.runFindOne.mockReturnValueOnce(chain({ taskId: "task_1", runId: "run_1" }));
     mocks.taskFindOne.mockReturnValueOnce(chain({ projectId: "project_1", userId: "owner_1" }));
     mocks.projectFindOne.mockReturnValueOnce(chain({ userId: "owner_1" }));

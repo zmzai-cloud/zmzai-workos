@@ -3,7 +3,7 @@ import type { UIMessageChunk } from "ai";
 /** Agent SSE → AI SDK UIMessageChunk 的服务端适配器。
  *
  * 一次 Run 折叠成一条 assistant UIMessage（AI SDK 的 agent-loop 语义）：
- * 文本走 text-start/delta/end（partId 对齐 framework part id），
+ * 文本走 text-start/delta/end（partId 对齐 session part id），
  * 工具走原生 tool-* chunks（状态机由 Chat 折叠成 ToolUIPart），
  * 会话级事件（权限/状态/记忆/任务）作为 transient data-* chunks 经 onData
  * 交给页面侧状态，不进消息体。

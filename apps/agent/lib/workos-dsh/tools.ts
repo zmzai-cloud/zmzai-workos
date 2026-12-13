@@ -1,8 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { evaluateRules, newPartId, type PermissionRequest, type Ruleset } from "@zmzai/agent-framework";
+import { evaluateRules, type Ruleset } from "@/lib/runtime/permission/ruleset";
+import { newPartId } from "@/lib/runtime/session/ids";
+import { type PermissionRequest } from "@/lib/runtime/permission/requests";
 import { ApprovalRequestModel, ApprovalGrantModel } from "@/models/approval";
 import type { RunRecord } from "@/models/run";
+import { getProjectAccess, canEditProject } from "@/lib/project-access";
+import { TaskModel } from "@/models/task";
 import { approvalWindowMs } from "./approval-window";
 import { batchParameters, workosReadTools } from "@/lib/workos-domain-tools";
 import type { WorkspaceTool } from "@/lib/workspace-tool";
@@ -13,6 +17,8 @@ type Context = {
   run: RunRecord; transcript: Transcript; rules: Ruleset; tools: WorkspaceTool[];
   allowBatch: boolean; signal: AbortSignal; assertActive: () => Promise<void>;
 };
+
+export const projectActions = new Set(["read", "edit", "glob", "grep", "webfetch", "bash", "task"]);
 
 async function ask(ctx: Context, request: PermissionRequest) {
   const { run, transcript, signal } = ctx;
@@ -29,7 +35,13 @@ async function ask(ctx: Context, request: PermissionRequest) {
     }
     if (row.status !== "pending") {
       await ctx.assertActive();
-      const approved = row.status === "approved" && row.decidedBy === run.userId && (!row.grantId || request.permission === "connector");
+      let authorized = row.decidedBy === run.userId;
+      if (!authorized && row.decidedBy && !row.grantId && projectActions.has(request.permission)) {
+        const task = await TaskModel.findOne({ taskId: run.taskId }).select({ projectId: 1 }).lean();
+        const access = task?.projectId && await getProjectAccess(task.projectId, row.decidedBy);
+        authorized = !!access && canEditProject(access.role);
+      }
+      const approved = row.status === "approved" && authorized && (!row.grantId || request.permission === "connector");
       const reply = approved ? (row.grantId ? "always" : "once") : "reject";
       await transcript.emit({ type: "permission.replied", data: { id: request.id, reply } });
       await transcript.emit({ type: "session.status", data: { status: "running" } });
@@ -115,5 +127,6 @@ async function executeSingle(ctx: Context, call: ToolCall, batch = false) {
   // Full documents go to the model only. Replays and tool cards need a summary.
   const output = workosReadTools.includes(tool) ? result.title : result.output.slice(0, 2_000);
   await transcript.tool(id, callId, name, { ...result, output, status: "completed", input, time: { start, end: new Date().toISOString() } });
+  if (result.metadata?.outcome === "unknown") throw new Error("DSH_SIDE_EFFECT_UNKNOWN");
   return { output: result.output };
 }

@@ -1,4 +1,4 @@
-/** The product Run for the current framework attempt. This is intentionally
+/** The product Run for the current DSH attempt. This is intentionally
  * process-local: after a restart there is no safe way to infer which queued
  * attempt a terminal hook belongs to from a session ID alone. */
 const attempts = new Map<string, string>();

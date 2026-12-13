@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { defaultStore } from "@/lib/runtime/session/service";
 import { TaskModel } from "@/models/task";
 import { RunModel } from "@/models/run";
 import { TaskShareModel } from "@/models/task-share";

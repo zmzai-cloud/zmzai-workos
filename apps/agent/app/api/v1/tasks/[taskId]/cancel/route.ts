@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { getFrameworkRunner } from "@/framework/server/context";
 import { apiError } from "@/lib/api-error";
 import { IdempotencyError, claimIdempotency } from "@/lib/idempotency";
 import { findPublicTask } from "@/lib/public-task-access";
@@ -27,6 +26,5 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
   const run = await RunModel.findOne({ taskId, active: true }).sort({ createdAt: -1 }).lean();
   if (!run) return NextResponse.json({ task_id: taskId, cancelled: false, replayed: claim.replayed }, { status: 202, headers: { "cache-control": "no-store" } });
   const cancelled = await cancelRunForSession(run.sessionId, "API 调用取消任务");
-  await getFrameworkRunner().abort(run.sessionId);
   return NextResponse.json({ task_id: taskId, cancelled: Boolean(cancelled), run_id: run.runId, replayed: claim.replayed }, { status: 202, headers: { "cache-control": "no-store" } });
 }

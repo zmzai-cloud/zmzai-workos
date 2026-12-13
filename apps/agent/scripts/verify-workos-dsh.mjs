@@ -33,7 +33,7 @@ const env = {
   MONGODB_URI: uri, AUTH_SECRET: randomUUID(), WORKOS_SERVICE_SECRET_CURRENT: secret,
   RELAY_AGENT_SERVICE_SECRET_CURRENT: secret, HINDSIGHT_ENABLED: "false", HINDSIGHT_API_URL: "",
   BILLING_INGEST_URL: "", WORKOS_DSH_DATA_DIR: home, WORKOS_DSH_NODE: process.env.WORKOS_DSH_NODE,
-  WORKOS_INTERNAL_URL: "http://127.0.0.1:1", FW_MODE: "mongo",
+  WORKOS_INTERNAL_URL: "http://127.0.0.1:1", SESSION_COOKIE_NAME: "workos_test",
 };
 
 async function until(read, timeout = 30000) {
@@ -91,8 +91,8 @@ const relay = createServer(async (req, res) => {
   const chunk = { id: "chat", model: "deepseek-v4-flash", object: "chat.completion.chunk", created: 123 };
   const last = JSON.parse(body).messages.at(-1);
   if (last?.role === "tool") toolResult = last.content;
-  const tool = requestedTool;
-  requestedTool = undefined;
+  const tool = JSON.parse(body).tools?.length ? requestedTool : undefined;
+  if (tool) requestedTool = undefined;
   const content = tool ? { tool_calls: [{ index: 0, id: "call_" + calls, type: "function",
     function: { name: tool.name, arguments: JSON.stringify(tool.input) } }] } : { content: "OK" };
   for (const [delta, finish_reason] of [[{ role: "assistant", ...content }, null], [{}, tool ? "tool_calls" : "stop"]]) {
@@ -178,7 +178,6 @@ async function verifyWebControls() {
   const tokenHash = createHash("sha256").update(env.AUTH_SECRET + ":" + token).digest("hex");
   await db.collection("users").insertOne({ _id: user, name: "Test", email: "test@example.test", status: "active", emailVerified: true });
   await db.collection("sessions").insertOne({ userId: user, tokenHash, expiresAt: new Date(Date.now() + 300000) });
-  env.SESSION_COOKIE_NAME = "workos_test";
   env.AGENT_INTERNAL_URL = agent.origin;
   const web = await start(resolve("../web"), webPort);
   const request = (path, body) => fetch(web.origin + "/api/conversations" + path, {
@@ -247,6 +246,28 @@ async function verifyWebControls() {
     assert(toolResult, "Expected a tool result for " + name);
     return toolResult;
   }
+  const execute = async (path, body, name, input) => {
+    requestedTool = { name, input };
+    toolResult = undefined;
+    const response = await fetch(agent.origin + "/api/quill/sessions" + path, {
+      method: "POST", headers: { cookie: "workos_test=" + token, "content-type": "application/json", "idempotency-key": randomUUID() },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(30000),
+    });
+    assert.equal(response.status, path ? 202 : 201);
+    const { run } = await response.json();
+    const result = await terminal(run.runId);
+    assert.equal(result.dshMode, "execution");
+    assert.equal(result.status, "succeeded");
+    assert(await events.findOne({ sessionId: result.sessionId, type: "task.delivered", seq: { $gt: result.dshStartSeq } }));
+    assert(toolResult);
+    return result.sessionId;
+  };
+  const executionId = await execute("", { workspaceId, model: { providerId: "relay", modelId: model }, prompt: "Write result.md" },
+    "write", { path: "result.md", content: "DSH execution round trip" });
+  await execute("/" + executionId + "/prompt", { text: "Read result.md" }, "read", { path: "result.md" });
+  assert.match(toolResult, /DSH execution round trip/);
+  console.log("Authenticated task creation, write, delivery and read-back passed");
+
   const batch = JSON.parse(await invoke("workos_batch", { items: [
     { tool: "workos_create_note", input: { title: "周报笔记", markdown: "讨论发布计划" } },
     { tool: "workos_create_todo", input: { title: "周报待办", description: "确认发布时间" } },

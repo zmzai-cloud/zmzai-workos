@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   currentUser: vi.fn(),
   getSession: vi.fn(),
   cancelRunForSession: vi.fn(),
-  getFrameworkRunner: vi.fn(),
   getSessionProjectAccess: vi.fn(),
   canRunProject: vi.fn(),
 }));
@@ -15,11 +14,8 @@ vi.mock("@/lib/api-error", () => ({
   apiError: (code: string, status: number, message: string) => new Response(JSON.stringify({ code, message }), { status }),
   unauthenticated: () => new Response(JSON.stringify({ code: "UNAUTHENTICATED" }), { status: 401 }),
 }));
-vi.mock("@/framework/core/runtime/runner", () => ({
+vi.mock("@/lib/runtime/session/service", () => ({
   defaultStore: { getSession: mocks.getSession },
-}));
-vi.mock("@/framework/server/context", () => ({
-  getFrameworkRunner: mocks.getFrameworkRunner,
 }));
 vi.mock("@/lib/task-run-control", () => ({
   cancelRunForSession: mocks.cancelRunForSession,
@@ -32,14 +28,11 @@ vi.mock("@/lib/project-access", () => ({
 import { POST } from "@/app/api/quill/sessions/[sessionId]/abort/route";
 
 const ctx = (sessionId = "sess_1") => ({ params: Promise.resolve({ sessionId }) });
-const abortFn = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.currentUser.mockResolvedValue({ id: "user_1" });
   mocks.cancelRunForSession.mockResolvedValue({ runId: "run_1", status: "cancelled" });
-  mocks.getFrameworkRunner.mockReturnValue({ abort: abortFn });
-  abortFn.mockResolvedValue(undefined);
 });
 
 describe("POST /api/quill/sessions/.../abort", () => {
@@ -62,7 +55,7 @@ describe("POST /api/quill/sessions/.../abort", () => {
     const body = await res.json();
     expect(body.aborted).toBe(true);
     expect(body.run.runId).toBe("run_1");
-    expect(abortFn).toHaveBeenCalledWith("sess_1");
+    expect(mocks.cancelRunForSession).toHaveBeenCalledWith("sess_1");
   });
 
   it("returns 404 when non-owner has no project access", async () => {

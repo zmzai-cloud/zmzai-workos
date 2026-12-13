@@ -1,4 +1,4 @@
-import type { PersistedFrameworkEvent } from "@zmzai/agent-framework";
+import type { PersistedProductEvent } from "@/lib/runtime/events/manifest";
 
 export type TaskSuggestion = { label: string; prompt: string };
 
@@ -7,11 +7,11 @@ type SuggestionInput = {
   latestRun: { status: string; terminalReason?: string | null } | null;
   approvals: Array<{ status: string }>;
   subagents: Array<{ status: string; description: string }>;
-  events: PersistedFrameworkEvent[];
+  events: PersistedProductEvent[];
 };
 
 /** 从事件流取最近一次 qa-check 的失败项文案（用于精准修复指令）。 */
-function latestFailedChecks(events: PersistedFrameworkEvent[]): string[] {
+function latestFailedChecks(events: PersistedProductEvent[]): string[] {
   const sorted = [...events].sort((left, right) => right.seq - left.seq);
   for (const event of sorted) {
     if (event.type !== "message.part.updated" || event.data.part.type !== "tool" || event.data.part.tool !== "qa-check") continue;

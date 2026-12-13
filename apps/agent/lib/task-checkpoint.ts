@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import type { PersistedFrameworkEvent } from "@zmzai/agent-framework";
+import type { PersistedProductEvent } from "@/lib/runtime/events/manifest";
 
 import { CheckpointModel } from "@/models/checkpoint";
 import { RunModel } from "@/models/run";
 
 type CheckpointState = {
-  eventType: PersistedFrameworkEvent["type"];
+  eventType: PersistedProductEvent["type"];
   eventSeq: number;
   at: string;
   boundary: "tool" | "step" | "artifact" | "approval" | "status" | "edit";
@@ -28,7 +28,7 @@ export function buildCheckpointResumeContext(checkpoint: CheckpointResumeSummary
   return `\n恢复检查点 ${checkpoint.checkpointId}（事件 ${checkpoint.eventSeq}）：已完成步骤 ${checkpoint.completedStepIds.length} 个、已完成工具调用 ${checkpoint.completedToolCallIds.length} 个、已生成成果 ${checkpoint.artifactIds.length} 个。不要重复确认已完成的成果；先核对当前 Workspace 状态，再从未完成的动作继续。`;
 }
 
-const checkpointEvents = new Set<PersistedFrameworkEvent["type"]>([
+const checkpointEvents = new Set<PersistedProductEvent["type"]>([
   "session.status",
   "permission.replied",
   "message.part.updated",
@@ -37,7 +37,7 @@ const checkpointEvents = new Set<PersistedFrameworkEvent["type"]>([
   "artifact.created",
 ]);
 
-function checkpointBoundary(event: PersistedFrameworkEvent): CheckpointState["boundary"] | null {
+function checkpointBoundary(event: PersistedProductEvent): CheckpointState["boundary"] | null {
   if (event.type === "session.status") return "status";
   if (event.type === "permission.replied") return "approval";
   if (event.type === "message.part.updated") {
@@ -52,7 +52,7 @@ function checkpointBoundary(event: PersistedFrameworkEvent): CheckpointState["bo
 
 /** Builds a durable, non-sensitive summary. Tool inputs/results never enter
  * checkpoints because they may contain credentials, file contents, or tokens. */
-export function checkpointSummary(event: PersistedFrameworkEvent): CheckpointState | null {
+export function checkpointSummary(event: PersistedProductEvent): CheckpointState | null {
   if (!checkpointEvents.has(event.type)) return null;
   const boundary = checkpointBoundary(event);
   if (!boundary) return null;
@@ -94,7 +94,7 @@ function appendUnique(values: string[], value: string | undefined): void {
 /** Persists a checkpoint before the EventLog caller publishes the event to
  * clients. It is deliberately best-effort: an unavailable projection must
  * not make the authoritative event stream disappear. */
-export async function persistTaskCheckpoint(event: PersistedFrameworkEvent): Promise<void> {
+export async function persistTaskCheckpoint(event: PersistedProductEvent): Promise<void> {
   const summary = checkpointSummary(event);
   if (!summary) return;
 

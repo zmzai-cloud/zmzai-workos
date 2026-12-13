@@ -1,3 +1,8 @@
+import { createProductSession } from "@/lib/runtime/session/service";
+import { ensureRunForPrompt, pauseRunForSession } from "@/lib/task-run-control";
+import { createWideResearch, runWideResearch } from "@/lib/wide-research";
+import { WideResearchJobModel } from "@/models/wide-research-job";
+import { dispatchTask } from "./dispatch";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,9 +17,9 @@ import { POST as create } from "@/app/api/internal/workos/tasks/route";
 import { POST as followUp } from "@/app/api/internal/workos/sessions/[sessionId]/messages/route";
 import { POST as reply } from "@/app/api/internal/workos/sessions/[sessionId]/permissions/[requestId]/route";
 import { resetServerEnvironmentForTest } from "@/config/env";
-import { FrameworkSessionModel } from "@/framework/core/session/mongo-models";
-import { mongoSessionStore } from "@/framework/core/session/mongo-store";
-import { mongoEventLog } from "@/framework/core/events/mongo-event-log";
+import { ProductSessionModel } from "@/lib/runtime/session/mongo-models";
+import { mongoSessionStore } from "@/lib/runtime/session/mongo-store";
+import { mongoEventLog } from "@/lib/runtime/events/mongo-event-log";
 import { connectMongo } from "@/lib/database/mongodb";
 import { ApprovalRequestModel } from "@/models/approval";
 import { WorkspaceBudgetPolicyModel } from "@/models/workspace-budget-policy";
@@ -33,10 +38,12 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
   const dbName = "dsh_test_" + randomUUID().replaceAll("-", "");
   const dir = await mkdtemp(join(tmpdir(), "dsh-test-"));
   const actions: Record<string, unknown>[] = [];
-  const requests: { taskRunId: string; messages: { role: string; content: string }[]; requestId: string }[] = [];
+  const requests: { tools?: { function: { name: string } }[]; taskRunId: string; messages: { role: string; content: string }[]; requestId: string }[] = [];
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
-  let mode: "normal" | "stream" | "approval" | "batch" = "normal";
+  let finishTask!: () => void;
+  const pendingTask = new Promise<void>(resolve => { finishTask = resolve; });
+  let mode: "normal" | "stream" | "approval" | "batch" | "write" | "queue" | "qa" | "delegate" = "normal";
   const server = createServer(async (req, res) => {
     let json = "";
     for await (const chunk of req) json += chunk;
@@ -64,10 +71,17 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     send({ role: "assistant", content: "收到" });
     if (mode === "stream") return;
     if (step === 1) await hold;
+    if (mode === "queue") await pendingTask;
+    const delegate = mode === "delegate";
+    if (delegate) mode = "normal";
+    const qa = mode === "qa";
+    if (qa) mode = "normal";
+    const write = mode === "write";
+    if (write) mode = "normal";
     const batch = mode === "batch";
     if (batch) mode = "normal";
-    const name = batch ? "workos_batch" : step === 1 ? "workos_update_note" : step === 3 || mode === "approval" ? "workos_update_todo" : "";
-    const args = batch ? { items: [
+    const name = delegate ? "task" : qa ? "qa-check" : write ? "write" : batch ? "workos_batch" : step === 1 ? "workos_update_note" : step === 3 || mode === "approval" ? "workos_update_todo" : "";
+    const args = delegate ? { description: "查证", prompt: "核实来源" } : qa ? { entryPath: "missing.html" } : write ? { path: "result.md", content: "执行结果" } : batch ? { items: [
       { tool: "workos_update_note", input: { noteId: "note_1", expectedRevision: 2, markdown: "批量修改" } },
       { tool: "workos_update_todo", input: { todoId: "todo_1", status: "done" } },
       { tool: "workos_create_todo", input: { title: "拒绝后不执行" } },
@@ -105,7 +119,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     const wait = { interval: 75, timeout: 20000 };
     const terminal = async (id: string, status: string, currentSession = sessionId) => vi.waitFor(async () => {
       expect((await RunModel.findOne({ runId: id }).lean())?.status).toBe(status);
-      expect((await FrameworkSessionModel.findOne({ sessionId: currentSession }).lean())?.leaseOwner).toBeNull();
+      expect((await ProductSessionModel.findOne({ sessionId: currentSession }).lean())?.leaseOwner).toBeNull();
     }, wait);
     const decide = async (id: string, answer: string, priorActions = answer === "once" ? 0 : 1) => {
       const approval = await vi.waitFor(async () => {
@@ -264,6 +278,79 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     expect(report.results[0].output).toContain("已更新");
     expect(report.results[1].error).toContain("拒绝");
 
+    const taskSession = await createProductSession({
+      store: mongoSessionStore, userId, workspaceId, model: { providerId: "deepseek", modelId: "deepseek-v4-flash" },
+    });
+    const launch = async (text: string, research = false, forceNewRun = false) => {
+      const { run } = await ensureRunForPrompt(taskSession, text, { forceNewRun });
+      await dispatchTask(taskSession, run, { text, research });
+      return run.runId;
+    };
+    const toolsFor = (id: string) => requests.find(req => req.taskRunId === id)?.tools?.map(t => t.function.name);
+    mode = "write";
+    const execution = await launch("写入结果");
+    await terminal(execution, "succeeded", taskSession.id);
+    expect(toolsFor(execution)).toEqual(expect.arrayContaining(["write", "edit", "bash", "qa-check", "webfetch"]));
+    const events = await mongoEventLog.read(taskSession.id, 0, 100);
+    expect(events).toContainEqual(expect.objectContaining({ type: "file.edited", data: expect.objectContaining({ path: "result.md" }) }));
+    expect(events).toContainEqual(expect.objectContaining({ type: "task.delivered", data: expect.objectContaining({ filesEdited: 1, toolCalls: 1 }) }));
+    const research = await launch("核实资料", true);
+    await terminal(research, "succeeded", taskSession.id);
+    expect(toolsFor(research)).toEqual(expect.arrayContaining(["read", "glob", "webfetch"]));
+    for (const tool of ["bash", "write", "edit", "workos_update_note", "workos_batch"]) expect(toolsFor(research)).not.toContain(tool);
+    mode = "stream";
+    const pausing = await launch("等待暂停");
+    await vi.waitFor(() => expect(toolsFor(pausing)).toBeDefined(), wait);
+    await pauseRunForSession(taskSession.id);
+    await terminal(pausing, "paused", taskSession.id);
+    mode = "normal";
+    await terminal(await launch("继续", false, true), "succeeded", taskSession.id);
+
+    mode = "queue";
+    const initial = await launch("先执行");
+    await vi.waitFor(() => expect(toolsFor(initial)).toBeDefined(), wait);
+    const queued = await ensureRunForPrompt(taskSession, "再执行");
+    expect(await dispatchTask(taskSession, queued.run, { text: "再执行" })).toEqual({ queued: true });
+    mode = "normal";
+    finishTask();
+    const drained = await vi.waitFor(async () => {
+      const next = await RunModel.findOne({ sessionId: taskSession.id }).sort({ createdAt: -1 }).lean();
+      expect(next?.runId).not.toBe(initial);
+      return next!;
+    }, wait);
+    await terminal(drained.runId, "succeeded", taskSession.id);
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("再执行");
+
+    mode = "delegate";
+    const delegated = await launch("委派查证");
+    await terminal(delegated, "succeeded", taskSession.id);
+    const child = await RunModel.findOne({ parentRunId: delegated }).lean();
+    expect(child).toMatchObject({ status: "succeeded", dshMode: "research" });
+    expect(toolsFor(child!.runId)).not.toContain("task");
+    expect(toolsFor(child!.runId)).not.toContain("edit");
+
+    const wide = await createWideResearch({
+      userId, workspaceId, sessionId: "ses_" + randomUUID().replaceAll("-", "").slice(0, 20),
+      question: "核实资料并汇总", roles: ["资料检索", "事实核验"], maxConcurrency: 2,
+    });
+    await runWideResearch(wide.job.researchJobId);
+    const job = await WideResearchJobModel.findOne({ researchJobId: wide.job.researchJobId }).lean();
+    expect(job?.children.map(child => child.status)).toEqual(["succeeded", "succeeded"]);
+    expect(job?.synthesisStatus).toBe("succeeded");
+    for (const id of [wide.run.runId, ...wide.job.children.map(child => child.childRunId)]) {
+      expect(toolsFor(id)).toContain("read");
+      expect(toolsFor(id)).not.toContain("write");
+    }
+
+    mode = "qa";
+    const failedCheck = await launch("检查缺失的网页");
+    await terminal(failedCheck, "failed", taskSession.id);
+    const qaRun = await RunModel.findOne({ runId: failedCheck }).lean();
+    const qaEvents = await mongoEventLog.read(taskSession.id, qaRun!.dshStartSeq!, 500);
+    expect(qaEvents.some(event => event.type === "task.delivered")).toBe(false);
+    expect(qaEvents.some(event => event.type === "task.failed")).toBe(true);
+    await terminal(await launch("仅回复文字"), "succeeded", taskSession.id);
+
     // Missing native state must fail without calling a second engine.
     const count = requests.length;
     vi.stubEnv("WORKOS_DSH_DATA_DIR", join(dir, "empty"));
@@ -273,6 +360,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     expect(actions).toHaveLength(2);
   } finally {
     release();
+    finishTask();
     server.close();
     server.closeAllConnections();
     if (mongo.connection.name === dbName) await mongo.connection.dropDatabase();

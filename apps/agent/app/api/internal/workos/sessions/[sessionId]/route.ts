@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { defaultStore } from "@/lib/runtime/session/service";
 import { connectMongo } from "@/lib/database/mongodb";
 import { readMemoryRunState, settleStaleRetention } from "@/lib/memory/run-state";
 import { isMemoryConfigured } from "@/lib/memory/provider";

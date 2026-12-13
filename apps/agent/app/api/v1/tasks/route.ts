@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { createFrameworkSession, defaultStore } from "@/framework/core/runtime/runner";
-import { getFrameworkRunner } from "@/framework/server/context";
+import { createProductSession, defaultStore } from "@/lib/runtime/session/service";
+import { dispatchTask } from "@/lib/workos-dsh/dispatch";
 import { apiError } from "@/lib/api-error";
 import { IdempotencyError, claimIdempotency } from "@/lib/idempotency";
 import { getProjectAccess, canRunProject } from "@/lib/project-access";
@@ -59,7 +59,7 @@ async function handleTaskCreate(request: NextRequest) {
   }
   const prompt = parsed.data.output_schema ? `${parsed.data.prompt}${outputContract(parsed.data.output_schema)}` : parsed.data.prompt;
   let session = await defaultStore.getSession(claim.resourceId);
-  if (!session) session = await createFrameworkSession({ store: defaultStore, id: claim.resourceId, userId: workspaceOwnerId, workspaceId: workspace.id, agent: workspace.name, model: { providerId: "relay", modelId: workspace.defaultModel }, prompt, title: parsed.data.title ?? parsed.data.prompt.slice(0, 80) });
+  if (!session) session = await createProductSession({ store: defaultStore, id: claim.resourceId, userId: workspaceOwnerId, workspaceId: workspace.id, agent: workspace.name, model: { providerId: "relay", modelId: workspace.defaultModel }, prompt, title: parsed.data.title ?? parsed.data.prompt.slice(0, 80) });
   let task = await taskForSession(session.id);
   const existingRun = task ? await RunModel.findOne({ taskId: task.taskId }).sort({ createdAt: -1 }).lean() as RunRecord | null : null;
   if (task && existingRun && claim.replayed) return NextResponse.json({ task_id: task.taskId, run_id: existingRun.runId, session_id: session.id, status: existingRun.status, replayed: true }, { status: 202, headers: { "cache-control": "no-store" } });
@@ -67,6 +67,6 @@ async function handleTaskCreate(request: NextRequest) {
   let run: RunRecord;
   try { run = existingRun ?? await createRunForTask({ task, session }); }
   catch (error) { if (error instanceof ProjectBudgetExceededError) return apiError("PROJECT_BUDGET_EXCEEDED", 429, "项目当前已达到并发运行上限，请稍后重试"); throw error; }
-  await getFrameworkRunner().prompt(session.id, { text: prompt });
+  await dispatchTask(session, run, { text: prompt });
   return NextResponse.json({ task_id: task.taskId, run_id: run.runId, session_id: session.id, status: "queued", replayed: claim.replayed }, { status: 202, headers: { "cache-control": "no-store" } });
 }

@@ -22,10 +22,10 @@
 | 路径 | 说明 |
 | --- | --- |
 | `app/` | Next.js 页面与服务端路由 |
-| `../web/framework/client/task-workbench.tsx` | Agent 工作台主界面 |
-| `framework/server/context.ts` | Agent 运行时入口 |
+| `../web/components/workbench/task-workbench.tsx` | Agent 工作台主界面 |
+| `lib/workos-dsh/run.ts` | Agent 运行时入口 |
 | `lib/*-tool-broker.ts` | 不同工具类型的执行与授权边界 |
-| `lib/relay-agent-stream.ts` | Relay 模型流处理 |
+| `lib/workos-dsh/relay.ts` | DSH 模型流与 Relay 鉴权 |
 | `lib/sandbox-*.ts` | Sandbox 内部 Runner 调用与快照 |
 | `models/` | Workspace、Task Run、Tool Call、Proposal、Artifact 等模型 |
 | `docs/reference/` | Relay / Sandbox 内部 API 参考 |
@@ -46,23 +46,35 @@ pnpm lint
 pnpm test
 ```
 
-## WorkOS 对话执行
+## WorkOS 单引擎执行
 
 ```mermaid
 flowchart LR
-  W[WorkOS 新建或续聊] --> A[Agent 校验属主和活跃 Run]
+  W[WorkOS 对话] --> A[Agent 校验用户、工作区和 Run]
+  Q[执行 / 研究 / 自动化 / 公开 API] --> H[任务分派与排队]
+  H --> A
   A --> D[独立 DSH Worker]
   D -->|模型流| R[Agent 本机代理 → Relay]
   R --> D
   D -->|工具请求| P[Agent 校验参数与审批]
-  P -->|批准或免审批| T[WorkOS 动作台账 / 连接器 / 记忆]
+  P -->|批准或免审批| T[WorkOS 动作 / 连接器 / 记忆 / 工作区 / 沙箱]
   P -->|拒绝| D
   T --> D
   D -->|正文和工具事件| M[Mongo 消息与事件]
   M -->|SSE 和重连回放| W
 ```
 
-WorkOS 的对话创建和续聊只调度 DSH。停止生成只影响指定轮次，保留已经保存的文字和成果，未决审批随本轮结束失效。已提交的操作不会回滚。重试和重新生成从服务端读取上一轮的原始问题，另起一轮只读回复，保留原回答。旧会话首次续聊带入最近 12 个可见文本片段，合计至多 12,000 个字符。旧工具调用不会重放。已初始化的 DSH 日志缺失时本轮失败。Quill、自动化等入口仍按原有路径执行。
+WorkOS 的对话创建和续聊只调度 DSH。停止生成只影响指定轮次，保留已经保存的文字和成果，未决审批随本轮结束失效。已提交的操作不会回滚。重试和重新生成从服务端读取上一轮的原始问题，另起一轮只读回复，保留原回答。旧会话首次续聊带入最近 12 个可见文本片段，合计至多 12,000 个字符。旧工具调用不会重放。已初始化的 DSH 日志缺失时本轮失败。
+
+| 模式 | 允许的能力 | 失败或中断 |
+| --- | --- | --- |
+| 对话 | 笔记、待办、记忆和已配置的连接器 | 重新生成仅允许只读工具 |
+| 执行 | 对话工具、工作区文件、沙箱、网页质量检查与只读研究子任务 | 执行中可追加文本。暂停后显式继续。命令结果未知时等待用户核实 |
+| 研究 | 工作区只读工具、公开网页抓取和只读笔记待办查询 | 独立子任务分别记录状态。汇总与续聊沿用只读限制 |
+
+自动化和公开 API 经任务分派入口使用同一个 worker。服务端在每次工具调用前校验参数、活跃 Run、权限和审批。网页交付需要本轮质量检查通过。图片保留在会话记录中，当前 Relay 文本接口不识别图片。标题由 Relay 单次文本请求生成，不注册工具。
+
+Web 和 Agent 在构建时从 `apps/contracts` 引入纯类型。消息、审批、权限和事件持久化代码见 `lib/runtime`。原有 MongoDB 集合名、历史事件字段与 Quill URL 继续可用。运行时只支持 MongoDB，事务需要副本集。无需安装单独的旧引擎包。
 
 ### 对话中的笔记和待办
 
@@ -79,7 +91,7 @@ export WORKOS_DSH_NODE="$(command -v node)"
 WORKOS_DSH_INTEGRATION=1 pnpm exec vitest run lib/workos-dsh/run.integration.test.ts
 ```
 
-部署包带独立 Node 24 和 Worker 依赖。单机长驻 Agent 每轮启动新进程。发布前等待在途审批和对话结束，保持 DSH 数据目录跨版本可用。原生日志含对话和工具数据，按用户、工作区和会话隔离，目录须限制访问并随服务数据一起备份。多实例部署前需要共享持久存储及跨实例恢复验证。
+部署包带独立 Node 24 和 Worker 依赖。单机长驻 Agent 每轮启动新进程。发布前等待在途审批、对话、执行和研究任务结束，保持 DSH 数据目录跨版本可用。原生日志含对话和工具数据，按用户、工作区和会话隔离，目录须限制访问并随服务数据一起备份。多实例部署前需要共享持久存储及跨实例恢复验证。
 
 ### WorkOS 上线前检查
 

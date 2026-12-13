@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Badge, Button, Card, CodeBlock, EmptyState, Icon, IconButton, Input, PageHeader, Select as ThemeSelect, SelectContent, SelectItem, SelectTrigger, SelectValue, Tabs } from "@zmzai/theme";
-import { LoginGate, useLoggedIn, WorkbenchRail } from "@/framework/client/workbench-rail";
+import { LoginGate, useLoggedIn, WorkbenchRail } from "@/components/workbench/workbench-rail";
 
 type Workspace = { id: string; name: string };
 type ApiKeyScope = "tasks:write" | "tasks:read" | "artifacts:read" | "webhooks:write" | "chat:write";

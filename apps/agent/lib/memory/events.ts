@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { notifyEventLogListeners } from "@zmzai/agent-framework";
-import { appendMemoryEventToMongo } from "@/framework/core/events/mongo-event-log";
+import { notifyEventLogListeners } from "@/lib/runtime/events/subscription";
+import { appendMemoryEventToMongo } from "@/lib/runtime/events/mongo-event-log";
 import { compareAndSetRetention, writeMemoryRunState, type MemoryHitPreview, type MemoryRunState } from "@/lib/memory/run-state";
 
 const hitSchema = z.strictObject({ memoryId: z.string().optional(), text: z.string() });

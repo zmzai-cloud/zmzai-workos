@@ -8,10 +8,10 @@ const mocks = vi.hoisted(() => ({
   partFind: vi.fn(),
 }));
 
-vi.mock("@/framework/core/session/mongo-models", () => ({
-  FrameworkSessionModel: { findOne: mocks.sessionFindOne },
-  FrameworkMessageModel: { find: mocks.messageFind },
-  FrameworkPartModel: { find: mocks.partFind },
+vi.mock("@/lib/runtime/session/mongo-models", () => ({
+  ProductSessionModel: { findOne: mocks.sessionFindOne },
+  ProductMessageModel: { find: mocks.messageFind },
+  ProductPartModel: { find: mocks.partFind },
 }));
 vi.mock("@/models/run", () => ({ RunModel: { findOne: mocks.runFindOne } }));
 vi.mock("@/models/subagent-run", () => ({ SubagentRunModel: { updateOne: mocks.subagentUpdateOne } }));

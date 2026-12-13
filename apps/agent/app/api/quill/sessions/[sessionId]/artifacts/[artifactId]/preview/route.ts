@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { apiError, unauthenticated } from "@/lib/api-error";
 import { openArtifactStream } from "@/lib/artifact-storage";
 import { getCurrentUser } from "@/lib/auth/session";
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { defaultStore } from "@/lib/runtime/session/service";
 import { findArtifactForSession } from "@/lib/artifact-access";
 import { getSessionProjectAccess } from "@/lib/project-access";
 

@@ -28,7 +28,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ au
     if (error instanceof IdempotencyError) return apiError(error.code, error.code === "IDEMPOTENCY_KEY_REQUIRED" ? 400 : 409, error.code === "IDEMPOTENCY_KEY_REQUIRED" ? "Idempotency-Key 必须是 16 到 128 个可打印字符" : "同一 Idempotency-Key 不能对应不同请求");
     throw error;
   }
-  const existing = claim.replayed ? await import("@/framework/core/runtime/runner").then(({ defaultStore }) => defaultStore.getSession(claim.resourceId)) : null;
+  const existing = claim.replayed ? await import("@/lib/runtime/session/service").then(({ defaultStore }) => defaultStore.getSession(claim.resourceId)) : null;
   if (existing) return NextResponse.json({ session: existing, replayed: true }, { status: 202, headers: { "cache-control": "no-store" } });
   const result = await launchAutomation({ automation, source: "manual", sessionId: claim.resourceId });
   return NextResponse.json(result, { status: 202, headers: { "cache-control": "no-store" } });

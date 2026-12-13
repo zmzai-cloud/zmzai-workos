@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { checkpointSummary } from "@/lib/task-checkpoint";
-import type { PersistedFrameworkEvent } from "@zmzai/agent-framework";
+import type { PersistedProductEvent } from "@/lib/runtime/events/manifest";
 
-function event(input: PersistedFrameworkEvent): PersistedFrameworkEvent {
+function event(input: PersistedProductEvent): PersistedProductEvent {
   return input;
 }
 

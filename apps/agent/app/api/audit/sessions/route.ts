@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { unauthenticated } from "@/lib/api-error";
-import { defaultStore } from "@/framework/core/runtime/runner";
-import { FrameworkMessageModel, FrameworkPartModel } from "@/framework/core/session/mongo-models";
+import { defaultStore } from "@/lib/runtime/session/service";
+import { ProductMessageModel, ProductPartModel } from "@/lib/runtime/session/mongo-models";
 import { WorkspaceModel } from "@/models/workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Cross-session audit list (FW 协议): one row per framework session with its
+/** Cross-session audit list (会话协议): one row per session with its
  *  tool-call tally and latest status, replacing the legacy TaskRun audit.
  *  Messages/parts are read in two batched queries across all sessions (not
  *  one getMessages round-trip per session — that grows linearly and stalls
@@ -24,8 +24,8 @@ export async function GET(request: NextRequest) {
   const workspaceIds = [...new Set(sessions.map((session) => session.workspaceId))];
   const [workspaces, allMessages, allParts] = await Promise.all([
     WorkspaceModel.find({ userId: user.id, workspaceId: { $in: workspaceIds } }).select({ workspaceId: 1, name: 1 }).lean(),
-    sessionIds.length ? FrameworkMessageModel.find({ sessionId: { $in: sessionIds } }).select({ sessionId: 1, info: 1 }).lean() : Promise.resolve([]),
-    sessionIds.length ? FrameworkPartModel.find({ sessionId: { $in: sessionIds } }).select({ sessionId: 1, part: 1 }).lean() : Promise.resolve([]),
+    sessionIds.length ? ProductMessageModel.find({ sessionId: { $in: sessionIds } }).select({ sessionId: 1, info: 1 }).lean() : Promise.resolve([]),
+    sessionIds.length ? ProductPartModel.find({ sessionId: { $in: sessionIds } }).select({ sessionId: 1, part: 1 }).lean() : Promise.resolve([]),
   ]);
   const workspaceName = new Map(workspaces.map((workspace) => [workspace.workspaceId, workspace.name]));
 

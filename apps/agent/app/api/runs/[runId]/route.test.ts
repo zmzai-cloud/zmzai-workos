@@ -21,8 +21,8 @@ vi.mock("@/models/run", () => ({ RunModel: { findOne: mocks.runFindOne } }));
 vi.mock("@/models/task", () => ({ TaskModel: { findOne: mocks.taskFindOne } }));
 vi.mock("@/models/workspace", () => ({ WorkspaceModel: { findOne: mocks.wsFindOne } }));
 vi.mock("@/models/workspace-usage-event", () => ({ WorkspaceUsageEventModel: { aggregate: mocks.usageAggregate } }));
-vi.mock("@/framework/core/runtime/runner", () => ({ defaultStore: { getMessages: mocks.getMessages } }));
-vi.mock("@/framework/core/events/bus", () => ({ readFrameworkEvents: mocks.readEvents }));
+vi.mock("@/lib/runtime/session/service", () => ({ defaultStore: { getMessages: mocks.getMessages } }));
+vi.mock("@/lib/runtime/events/bus", () => ({ readProductEvents: mocks.readEvents }));
 vi.mock("@/models/subagent-run", () => ({ SubagentRunModel: { find: mocks.subagentFind } }));
 
 import { GET } from "@/app/api/runs/[runId]/route";

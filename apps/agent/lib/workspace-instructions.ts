@@ -1,4 +1,4 @@
-import type { SessionInfo } from "@zmzai/agent-framework";
+import type { SessionInfo } from "@/lib/runtime/session/types";
 import type { WorkspaceSummary } from "@/lib/workspaces";
 import { combineAgentInstructions } from "@/lib/project-agent-context";
 import { getWorkspaceSkillsByIds } from "@/lib/workspace-skills";

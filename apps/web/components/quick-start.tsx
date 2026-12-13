@@ -5,8 +5,8 @@ import { useState } from "react";
 import { Button } from "@zmzai/theme";
 import type { ConversationWorkspace } from "@/lib/agent-client";
 import { memoryAvailabilityLabel } from "@/lib/memory-view";
-import { FilePicker, FileAttachments } from "@/framework/client/task-files";
-import { json, submitTask } from "@/framework/client/task-input";
+import { FilePicker, FileAttachments } from "@/components/workbench/task-files";
+import { json, submitTask } from "@/components/workbench/task-input";
 
 const modes = {
   对话: "写下一个想法，或让 AI 帮你整理笔记和待办…",

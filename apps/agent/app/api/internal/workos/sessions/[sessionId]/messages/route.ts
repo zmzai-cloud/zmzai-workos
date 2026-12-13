@@ -7,7 +7,7 @@ import { ensureActiveSessionRunIndex } from "@/lib/active-session-run-index";
 import { createRunForTask, createTaskForSession, taskForSession } from "@/lib/task-run-control";
 import { isWorkosServiceAuthorized, isWorkosUserId } from "@/lib/workos-service-auth";
 import { getOwnedWorkosSession } from "@/lib/workos-session-access";
-import { FrameworkPartModel } from "@/framework/core/session/mongo-models";
+import { ProductPartModel } from "@/lib/runtime/session/mongo-models";
 import { RunModel } from "@/models/run";
 import { TaskModel } from "@/models/task";
 
@@ -31,15 +31,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ se
   if (!await ensureActiveSessionRunIndex()) return NextResponse.json({ error: "SERVICE_UNAVAILABLE" }, { status: 503 });
   const active = await RunModel.findOne({ sessionId, userId, workspaceId: session.workspaceId, active: true }).sort({ createdAt: -1 }).lean();
   if (active) return NextResponse.json({ error: "ACTIVE_RUN_CONFLICT" }, { status: 409 });
+  const latest = await RunModel.findOne({ sessionId, userId, workspaceId: session.workspaceId }).sort({ createdAt: -1, runId: -1 }).lean();
   let prompt: string;
   let repeat: { promptId: string; label: string } | undefined;
   if ("repeatRunId" in parsed.data) {
-    const latest = await RunModel.findOne({ sessionId, userId, workspaceId: session.workspaceId }).sort({ createdAt: -1, runId: -1 }).lean();
     if (!latest?.dshPromptId || latest.active || latest.runId !== parsed.data.repeatRunId ||
       !["succeeded", "failed", "cancelled"].includes(latest.status)) {
       return NextResponse.json({ error: "STALE_RUN" }, { status: 409 });
     }
-    const record = await FrameworkPartModel.findOne({ sessionId, messageId: latest.dshPromptId, "part.type": "text" }).lean();
+    const record = await ProductPartModel.findOne({ sessionId, messageId: latest.dshPromptId, "part.type": "text" }).lean();
     const part = record?.part as { text?: string } | undefined;
     if (!part?.text) return NextResponse.json({ error: "PROMPT_UNAVAILABLE" }, { status: 409 });
     prompt = part.text;
@@ -69,7 +69,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ se
   // The unique active-run index arbitrates requests that passed the first read
   // concurrently. Only the caller whose candidate won may dispatch a prompt.
   if (run.runId !== candidateRunId) return NextResponse.json({ error: "ACTIVE_RUN_CONFLICT" }, { status: 409 });
+  // Continuing from the conversation view must not turn a read-only research
+  // session into a writable one. Regeneration stays text-only in every mode.
   if (repeat) await startWorkosRun(session, run, prompt, repeat);
-  else await startWorkosRun(session, run, prompt);
+  else if (task.source === "research" || session.parentId || latest?.dshMode === "research") {
+    await startWorkosRun(session, run, prompt, undefined, { text: prompt, research: true });
+  } else await startWorkosRun(session, run, prompt);
   return NextResponse.json({ runId: run.runId, status: "queued" }, { status: 202, headers: { "cache-control": "no-store" } });
 }

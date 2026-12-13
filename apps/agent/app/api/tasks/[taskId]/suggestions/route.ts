@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { apiError, unauthenticated } from "@/lib/api-error";
-import { readFrameworkEvents } from "@/framework/core/events/bus";
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { readProductEvents } from "@/lib/runtime/events/bus";
 import { RunModel } from "@/models/run";
 import { TaskModel } from "@/models/task";
 import { ApprovalRequestModel } from "@/models/approval";
@@ -28,7 +27,7 @@ export async function GET(_: Request, context: { params: Promise<{ taskId: strin
   const [approvals, subagents, events] = await Promise.all([
     ApprovalRequestModel.find({ taskId }).sort({ createdAt: -1 }).lean(),
     SubagentRunModel.find({ taskId }).sort({ createdAt: -1 }).lean(),
-    sessionId ? readFrameworkEvents(sessionId, 0, 5_000) : Promise.resolve([]),
+    sessionId ? readProductEvents(sessionId, 0, 5_000) : Promise.resolve([]),
   ]);
   const suggestions = buildTaskSuggestions({
     task: { goal: task.goal, status: task.status },

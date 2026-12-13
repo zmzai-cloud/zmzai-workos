@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isRetryableRelayStatus } from "@/lib/relay-agent-stream";
+import { isRetryableRelayStatus } from "@/lib/relay-title";
 
 /** Fault-drill: Relay 余额不足/授权失败时不重试，直接映射为终态错误。
  *  验证 relay 错误分类不会把不可重试的错误（402 余额不足、401 授权失败）

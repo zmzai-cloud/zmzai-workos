@@ -1,4 +1,4 @@
-import { defaultStore } from "@/framework/core/runtime/runner";
+import { defaultStore } from "@/lib/runtime/session/service";
 import { WorkspaceModel } from "@/models/workspace";
 
 /** No project membership fallback: memory banks belong exclusively to owners. */
