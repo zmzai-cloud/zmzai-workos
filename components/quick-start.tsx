@@ -50,19 +50,25 @@ export function QuickStart({ workspaces, agentOk }: { workspaces: ConversationWo
   }
 
   return (
-    <form onSubmit={start} className="space-y-3">
-      <label htmlFor="quick-prompt" className="block text-sm font-medium text-ink">想想今天要推进什么</label>
+    <form onSubmit={start} className="wo-prompt">
+      <label htmlFor="quick-prompt" className="sr-only">开始新对话</label>
       <textarea
         id="quick-prompt"
         value={prompt}
         onChange={(event) => setPrompt(event.target.value)}
-        rows={3}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}
+        rows={2}
         maxLength={32768}
-        placeholder="例如：帮我整理这个想法，保存为笔记，并列出两件下一步"
+        placeholder="写下一个想法，或让 AI 帮你整理下一步…"
         className="w-full resize-y border border-line bg-paper px-4 py-3 text-sm text-ink placeholder:text-ink-3"
       />
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={busy || !prompt.trim()}>{busy ? "正在创建…" : "开始对话"}</Button>
+        <Button type="submit" title="⌘ / Ctrl + Enter" disabled={busy || !prompt.trim()}>{busy ? "正在创建…" : "开始对话"}</Button>
         <select aria-label="工作空间" value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} disabled={busy} className="border border-line bg-paper px-3 py-2 text-sm text-ink">
           {workspaces.map((workspace) => <option key={workspace.workspaceId} value={workspace.workspaceId}>{workspace.name}</option>)}
         </select>

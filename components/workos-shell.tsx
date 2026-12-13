@@ -34,8 +34,9 @@ export function WorkosShell({
 }) {
   const pathname = usePathname() ?? "/dashboard";
   return (
-    <div className={/^\/conversations\/[^/]+$/.test(pathname) ? "conversation-shell" : /^\/notes(?:\/|$)/.test(pathname) ? "notes-shell" : undefined}><AppShell
-      brand={{ label: "个人工作空间", suffix: "ZMZ AI", href: "/" }}
+    <div className={"wo-shell " + (/^\/conversations\/[^/]+$/.test(pathname) ? "conversation-shell" : /^\/notes(?:\/|$)/.test(pathname) ? "notes-shell" : "")}><AppShell
+      brand={{ label: "WorkOS", href: "/" }}
+      headerExtras={<Link href="/search" className="wo-find">搜索工作空间</Link>}
       sections={sections}
       pathname={pathname}
       link={WorkosLink}

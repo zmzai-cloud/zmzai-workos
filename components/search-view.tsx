@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, Card, EmptyState, Icon, Input } from "@zmzai/theme";
+import { Button, EmptyState, Icon, Input } from "@zmzai/theme";
 
 import { LatestRequest } from "@/lib/latest-request";
 import type { SearchResult, SearchSource } from "@/lib/domain/search";
@@ -58,7 +58,7 @@ export function SearchView({ initial }: { initial: SearchResult }) {
   const isEmpty = result && !result.notes.length && !result.todos.length && !result.conversations.length;
 
   return (
-    <div className="max-w-3xl">
+    <div className="wo-search max-w-3xl">
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -86,10 +86,10 @@ export function SearchView({ initial }: { initial: SearchResult }) {
             {result.notes.map(({ note, snippet }) => (
               <li key={note.noteId}>
                 <Link href={`/notes/${encodeURIComponent(note.noteId)}`} className="block">
-                  <Card padding="md" className="transition-colors hover:border-ink/40">
+                  <div className="wo-match">
                     <p className="truncate text-sm font-semibold text-ink">{note.title || "未命名笔记"}</p>
                     {snippet ? <p className="mt-1 line-clamp-2 text-xs leading-5 text-ink-2">{snippet}</p> : null}
-                  </Card>
+                  </div>
                 </Link>
               </li>
             ))}
@@ -104,10 +104,10 @@ export function SearchView({ initial }: { initial: SearchResult }) {
             {result.todos.map(({ todo, snippet }) => (
               <li key={todo.todoId}>
                 <Link href="/todos" className="block">
-                  <Card padding="md" className="transition-colors hover:border-ink/40">
+                  <div className="wo-match">
                     <p className={`truncate text-sm font-medium ${todo.status === "done" ? "text-ink-3 line-through" : "text-ink"}`}>{todo.title}</p>
                     {snippet ? <p className="mt-1 line-clamp-1 text-xs text-ink-2">{snippet}</p> : null}
-                  </Card>
+                  </div>
                 </Link>
               </li>
             ))}
@@ -122,10 +122,10 @@ export function SearchView({ initial }: { initial: SearchResult }) {
             {result.conversations.map(({ conversation }) => (
               <li key={conversation.sessionId}>
                 <Link href={`/conversations/${encodeURIComponent(conversation.sessionId)}`} className="block">
-                  <Card padding="md" className="transition-colors hover:border-ink/40">
+                  <div className="wo-match">
                     <p className="truncate text-sm font-semibold text-ink">{conversation.title}</p>
                     <p className="mt-1 text-xs text-ink-3">{conversation.workspaceName ?? conversation.workspaceId}{conversation.latestRun?.status ? ` · ${conversation.latestRun.status}` : ""}</p>
-                  </Card>
+                  </div>
                 </Link>
               </li>
             ))}
@@ -133,8 +133,8 @@ export function SearchView({ initial }: { initial: SearchResult }) {
         </section>
       ) : null}
 
-      <section className="mt-12 border-t border-line pt-6" aria-label="数据导出与恢复">
-        <h2 className="font-serif text-base font-bold text-ink">数据</h2>
+      <details className="mt-12 border-t border-line pt-6">
+        <summary className="cursor-pointer text-sm text-ink-2">数据导出与恢复</summary>
         <p className="mt-1 text-xs leading-5 text-ink-2">导出包含你的笔记、待办与对话引用（JSON，不含任何密钥）。恢复会全部新建条目，不会覆盖现有数据。</p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <a href="/api/export" className="inline-flex items-center gap-1 border border-line px-3 py-2 text-sm text-ink transition-colors hover:border-ink/40">
@@ -164,7 +164,7 @@ export function SearchView({ initial }: { initial: SearchResult }) {
           </label>
         </div>
         {importMessage ? <p role="status" className="mt-2 text-sm text-ink-2">{importMessage}</p> : null}
-      </section>
+      </details>
     </div>
   );
 }
