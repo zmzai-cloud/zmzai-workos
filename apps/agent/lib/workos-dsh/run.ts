@@ -1,5 +1,6 @@
 import { finalizeInterruptedRun, type SessionInfo } from "@zmzai/agent-framework";
 import { setTimeout as delay } from "node:timers/promises";
+import { FrameworkSeqModel } from "@/framework/core/events/mongo-models";
 import { productEventLog } from "@/framework/core/events/product-event-log";
 import { mongoSessionStore } from "@/framework/core/session/mongo-store";
 import { FrameworkSessionModel } from "@/framework/core/session/mongo-models";
@@ -28,10 +29,11 @@ export async function ensureWorkosCreationIndexes() {
 const expires = () => new Date(Date.now() + 60_000);
 const failure = { name: "WorkosDshError", message: "本轮对话中断，请核对已保存的成果后重试。" };
 
-export async function startWorkosRun(session: SessionInfo, run: RunRecord, prompt: string) {
+export async function startWorkosRun(session: SessionInfo, run: RunRecord, prompt: string, repeat?: { promptId: string; label: string }) {
   const { userId, workspaceId, id: sessionId } = session;
   const { runId } = run;
   const identity = { sessionId, userId, workspaceId };
+  const transcript = new Transcript(session, repeat?.label ?? prompt);
   const active = { ...identity, runId, active: true };
   const lease = { ...identity, leaseOwner: "workos-dsh:" + runId };
   // A previous run can be finishing its final checkpoint just as the next
@@ -42,6 +44,15 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
       { ...identity, leaseOwner: null }, { $set: { leaseOwner: lease.leaseOwner, leaseExpiresAt: expires() } },
     ).lean();
     if (owned) {
+      // Capture a durable replay boundary before emitting even the first status.
+      const counter = await FrameworkSeqModel.findOne({ sessionId }).lean();
+      const claimed = await RunModel.updateOne({ ...active, status: "created" }, { $set: {
+        dshPhase: "running", dshPromptId: repeat?.promptId ?? transcript.user.id, dshStartSeq: counter?.seq ?? 0,
+      } });
+      if (!claimed.matchedCount) {
+        await FrameworkSessionModel.updateOne(lease, { $set: { leaseOwner: null, leaseExpiresAt: null } });
+        return;
+      }
       void execute(!!owned.workosDshInitialized).catch(() => console.error("WorkOS DSH cleanup failed", runId));
       return;
     }
@@ -50,7 +61,6 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
   }
   // Never leave a newly allocated run active when the old lease is stuck.
   if (await RunModel.exists({ ...active, status: "created" })) {
-    const transcript = new Transcript(session, prompt);
     await transcript.emit({ type: "session.status", data: { status: "running" } });
     await transcript.emit({ type: "session.error", data: failure });
   }
@@ -59,17 +69,26 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
   async function execute(initialized: boolean) {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15 * 60_000)]);
-    const transcript = new Transcript(session, prompt);
     const running = { ...active, status: { $in: ["running", "waiting_approval"] as const } };
     const liveLease = () => ({ ...lease, leaseExpiresAt: { $gt: new Date() } });
     async function assertActive() {
       signal.throwIfAborted();
-      if (!await RunModel.exists(running) || !await FrameworkSessionModel.exists(liveLease())) throw new Error("DSH_STALE_RUN");
+      if (!await RunModel.exists({ ...running, dshPhase: "running" }) || !await FrameworkSessionModel.exists(liveLease())) throw new Error("DSH_STALE_RUN");
       signal.throwIfAborted();
     }
+    // Stop requests can land on another process. Poll even while the relay
+    // is silent, and fence tool dispatch and completion separately in Mongo.
+    let polling = false;
+    const watch = setInterval(async () => {
+      if (polling || signal.aborted) return;
+      polling = true;
+      try {
+        if (await RunModel.exists({ ...active, dshPhase: "stopping" })) controller.abort();
+      } catch { controller.abort(); }
+      finally { polling = false; }
+    }, 400);
     const heartbeat = setInterval(async () => {
       try {
-        await assertActive();
         const result = await FrameworkSessionModel.updateOne(liveLease(), { $set: { leaseExpiresAt: expires() } });
         if (!result.matchedCount) controller.abort();
       } catch { controller.abort(); }
@@ -78,45 +97,58 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
     let completed = false;
     try {
       await transcript.emit({ type: "session.status", data: { status: "running" } });
-      await assertActive();
       const [history, ws] = await Promise.all([
         initialized ? "" : legacyHistory(sessionId), getWorkspace(userId, workspaceId),
       ]);
       await transcript.begin(ws?.defaultModel);
       began = true;
+      await assertActive();
       if (!ws) throw new Error("DSH_NO_WORKSPACE");
       const [instructions, memory, connectors] = await Promise.all([
         workspaceInstructions(session, ws), memoryContextForAttempt(session, prompt, true),
-        resolveWorkspaceConnectorTools({ userId, workspaceId, connectorIds: ws.connectorIds }),
+        repeat ? [] : resolveWorkspaceConnectorTools({ userId, workspaceId, connectorIds: ws.connectorIds }),
       ]);
       await runWorker({
-        run, transcript, signal, assertActive, prompt, initialized, history,
+        run, transcript, signal, assertActive, initialized, history,
+        prompt: repeat ? "请重新回答以下问题，仅提供回复，不得执行修改或声称已重复操作。\n" + prompt : prompt,
         model: ws.defaultModel, steps: ws.steps,
         instructions: [instructions, memory].filter(Boolean).join("\n\n"),
         rules: [{ permission: "*", pattern: "*", action: "ask" }, ...ws.permission, ...session.permission],
-        tools: [...resolveWorkosDomainTools(), ...resolveMemoryTools(), ...connectors],
+        tools: repeat
+          ? resolveWorkosDomainTools().filter(tool => tool.id === "workos_read_note")
+          : [...resolveWorkosDomainTools(), ...resolveMemoryTools(), ...connectors],
         async onReady() {
           const result = await FrameworkSessionModel.updateOne(liveLease(), { $set: { workosDshInitialized: true } });
           if (!result.matchedCount) throw new Error("DSH_STALE_LEASE");
         },
       });
       await assertActive();
+      const finishing = await RunModel.updateOne({ ...running, dshPhase: "running" }, { $set: { dshPhase: "finishing" } });
+      if (!finishing.matchedCount) throw new Error("DSH_STOPPED");
       await transcript.finish();
       completed = true;
-      await createMemoryRetainHook().onRunEnd?.({
+      if (repeat) takeMemoryAttempt(sessionId);
+      else await createMemoryRetainHook().onRunEnd?.({
         sessionId, workspaceId, agent: session.agent, ok: true, aborted: false,
         newMessages: [{ role: "user", text: prompt }, { role: "assistant", text: transcript.text }],
       });
       await transcript.emit({ type: "session.status", data: { status: "idle" } });
     } catch {
-      console.warn("WorkOS DSH run interrupted", runId);
       takeMemoryAttempt(sessionId);
-      if (await RunModel.exists(running) && await FrameworkSessionModel.exists(liveLease())) {
+      await RunModel.updateOne({ ...running, dshPhase: "running" }, { $set: { dshPhase: "finishing" } });
+      const current = await RunModel.findOne(running).lean();
+      if (current && await FrameworkSessionModel.exists(liveLease())) {
+        const stopped = current.dshPhase === "stopping";
+        if (!stopped) console.warn("WorkOS DSH run interrupted", runId);
         if (began) await finalizeInterruptedRun({ sessionId, log: productEventLog, store: mongoSessionStore }).catch(() => undefined);
-        if (began && !completed) await transcript.finish(failure).catch(() => undefined);
-        await transcript.emit({ type: "session.error", data: failure });
+        if (began && !completed) await transcript.finish(stopped ? undefined : failure).catch(() => undefined);
+        if (stopped) {
+          await transcript.emit({ type: "session.summary", data: { kind: "aborted", text: "用户停止生成" } });
+          await transcript.emit({ type: "session.status", data: { status: "idle" } });
+        } else await transcript.emit({ type: "session.error", data: failure });
       }
     } finally {
+      clearInterval(watch);
       clearInterval(heartbeat);
       controller.abort();
       await ApprovalRequestModel.updateMany({ runId, status: "pending" }, { $set: { status: "expired" } });

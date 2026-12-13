@@ -248,6 +248,17 @@ async function updateTaskFromRun(run: RunRecord, status: RunStatus): Promise<voi
 export async function transitionRunForSession(sessionId: string, next: RunStatus, terminalReason?: string): Promise<RunRecord | null> {
   const current = await RunModel.findOne({ sessionId, active: true }).sort({ createdAt: -1 });
   if (!current) return null;
+  if (current.dshPhase && next === "cancelled") {
+    // Older task/Quill endpoints must also let the worker drain before releasing the run.
+    return RunModel.findOneAndUpdate(
+      { runId: current.runId, active: true, dshPhase: { $in: ["running", "stopping"] } },
+      { $set: { dshPhase: "stopping" } }, { new: true },
+    ).lean();
+  }
+  if (current.dshPhase === "stopping" && (next === "succeeded" || next === "failed")) {
+    next = "cancelled";
+    terminalReason = "用户停止生成";
+  }
   const from = current.status as RunStatus;
   if (from === next) return current.toObject() as RunRecord;
   if (!canTransitionRun(from, next)) return current.toObject() as RunRecord;

@@ -37,6 +37,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
   const latestRun = await RunModel.findOne({ taskId }).sort({ createdAt: -1 }).lean();
   if (!latestRun) return apiError("RUN_NOT_FOUND", 409, "任务尚未创建执行实例");
 
+  if (latestRun.dshPhase && parsed.data.action !== "cancel") {
+    return apiError("WORKOS_CONVERSATION", 409, "请在 WorkOS 对话中继续或重试回复");
+  }
   if (parsed.data.action === "pause") {
     const run = await pauseRunForSession(latestRun.sessionId);
     if (!run) return apiError("RUN_NOT_ACTIVE", 409, "任务当前不在执行中");
@@ -47,7 +50,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ta
   if (parsed.data.action === "cancel") {
     const run = await cancelRunForSession(latestRun.sessionId);
     if (!run) return apiError("RUN_NOT_ACTIVE", 409, "任务当前不在执行中");
-    await getFrameworkRunner().abort(latestRun.sessionId);
+    if (!run.dshPhase) await getFrameworkRunner().abort(latestRun.sessionId);
     return NextResponse.json({ task: await TaskModel.findOne({ taskId }).lean(), run }, { headers: { "cache-control": "no-store" } });
   }
 

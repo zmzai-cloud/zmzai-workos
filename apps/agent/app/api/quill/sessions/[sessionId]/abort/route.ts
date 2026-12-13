@@ -18,6 +18,6 @@ export async function POST(_: Request, context: { params: Promise<{ sessionId: s
   const access = session?.userId === user.id ? null : session ? await getSessionProjectAccess(sessionId, user.id) : null;
   if (!session || (session.userId !== user.id && (!access || !canRunProject(access.role)))) return apiError("SESSION_NOT_FOUND", 404, "会话不存在或无权访问");
   const run = await cancelRunForSession(sessionId);
-  await getFrameworkRunner().abort(sessionId);
+  if (!run?.dshPhase) await getFrameworkRunner().abort(sessionId);
   return NextResponse.json({ aborted: true, run }, { headers: { "cache-control": "no-store" } });
 }

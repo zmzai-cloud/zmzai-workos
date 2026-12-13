@@ -75,7 +75,7 @@ export function agentEventsToUIMessageStreamResponse(upstream: Response, runMess
       } finally {
         // 终态事件（idle/error）或上游意外关闭都要把流收干净——Chat 等
         // 流结束才回 ready，挂着不关会永远显示「正在回复」。
-        if (!settled) emit([{ type: "finish", finishReason: "stop" }]);
+        if (!settled) emit([{ type: "finish", finishReason: "interrupted" }]);
         try { controller.close(); } catch { /* client disconnected */ }
         void reader.cancel().catch(() => undefined);
       }
@@ -97,6 +97,7 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
   const toolCalls = new Map<string, { status: string; title?: string }>();
   let started = false;
   let terminal = false;
+  let aborted = false;
   /** 用户消息投影窗口：message.updated(user) 之后、下一条 assistant 消息之前的
    *  part 归用户（防御不带 messageId 的 part 投影混进 assistant 正文）。 */
   let inUserMessage = false;
@@ -196,7 +197,7 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
         break;
       }
       case "session.status": {
-        out.push(transient("data-run", { seq: frame.seq, status: String(data.status ?? "") }));
+        out.push(transient("data-run", { seq: frame.seq, status: aborted && data.status === "idle" ? "cancelled" : String(data.status ?? "") }));
         if (data.status === "idle") {
           out.push({ type: "finish", finishReason: "stop" });
           terminal = true;
@@ -219,6 +220,7 @@ function createFrameMapper(runMessageId: string): { mapFrame: (frame: AgentFrame
       }
       case "session.summary":
       case "session.checkpoint": {
+        if (frame.event === "session.summary" && data.kind === "aborted") aborted = true;
         out.push(transient("data-activity", { seq: frame.seq, type: frame.event, data }));
         break;
       }

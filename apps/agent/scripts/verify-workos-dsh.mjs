@@ -2,7 +2,7 @@
 // No upstream call unless --live is explicit. No production credentials in CI.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -69,17 +69,21 @@ async function start(cwd) {
 
 let calls = 0;
 let hold = false;
+let holdAfterDelta = false;
+let unavailable = false;
 const relay = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   if (req.url !== "/api/internal/agent/chat" || req.headers.authorization !== "Bearer " + secret ||
       JSON.parse(body).userId !== userId) return res.writeHead(403).end();
   calls++;
+  if (unavailable) return res.writeHead(503).end();
   res.writeHead(200, { "content-type": "text/event-stream" });
   if (hold) return res.flushHeaders();
   const chunk = { id: "chat", model: "deepseek-v4-flash", object: "chat.completion.chunk", created: 123 };
   for (const [delta, finish_reason] of [[{ role: "assistant", content: "OK" }, null], [{}, "stop"]]) {
     res.write("data: " + JSON.stringify({ ...chunk, choices: [{ index: 0, delta, finish_reason }] }) + "\n\n");
+    if (holdAfterDelta) return;
   }
   res.write("data: " + JSON.stringify({ ...chunk, choices: [], usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 } }) + "\n\n");
   res.end("data: [DONE]\n\n");
@@ -152,6 +156,70 @@ async function sample(sessionId) {
   results.push(metrics);
   console.log(metrics);
   return id;
+}
+
+// Optional monorepo check. Uses only this process's disposable DB and servers.
+async function verifyWebControls() {
+  const token = randomUUID();
+  const tokenHash = createHash("sha256").update(env.AUTH_SECRET + ":" + token).digest("hex");
+  await db.collection("users").insertOne({ _id: user, name: "Test", email: "test@example.test", status: "active", emailVerified: true });
+  await db.collection("sessions").insertOne({ userId: user, tokenHash, expiresAt: new Date(Date.now() + 300000) });
+  env.SESSION_COOKIE_NAME = "workos_test";
+  env.AGENT_INTERNAL_URL = agent.origin;
+  const web = await start(resolve("../web"));
+  const request = (path, body) => fetch(web.origin + "/api/conversations" + path, {
+    method: body ? "POST" : "GET", headers: { cookie: "workos_test=" + token, "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+  });
+  holdAfterDelta = true;
+  const first = await request("", { workspaceId, prompt: "Reply OK" });
+  assert.equal(first.status, 201);
+  const { sessionId, runId } = await first.json();
+  const base = "/" + sessionId;
+  async function checkButton(label) {
+    const page = await fetch(web.origin + "/conversations" + base, {
+      headers: { cookie: "workos_test=" + token }, signal: AbortSignal.timeout(30000),
+    });
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert(html.includes(">" + label + "</button>"), "Missing conversation control " + label);
+  }
+  await until(() => events.findOne({ sessionId, type: "message.part.delta" }));
+  await checkButton("停止生成");
+  const stream = await request(base + "/stream");
+  assert.equal(stream.headers.get("x-workos-run-id"), runId);
+  assert.equal((await request(base + "/stop", { runId })).status, 202);
+  const partial = await stream.text();
+  assert.match(partial, /"delta":"OK"/);
+  assert.match(partial, /"status":"cancelled"/);
+  assert.equal((await terminal(runId)).status, "cancelled");
+  assert.equal((await request(base + "/stream")).status, 204);
+  holdAfterDelta = false;
+  unavailable = true;
+  const failed = await request(base + "/chat", { prompt: "Try again" });
+  assert.match(await failed.text(), /"status":"failed"/);
+  unavailable = false;
+  const failedId = failed.headers.get("x-workos-run-id");
+  assert.equal((await terminal(failedId)).status, "failed");
+  await checkButton("重试回复");
+  let repeatRunId = failedId;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const previous = (await (await request(base)).json()).latestRun;
+    assert.equal(previous.runId, repeatRunId);
+    const again = await request(base + "/chat", { repeatRunId });
+    assert.equal(again.status, 200);
+    const text = await again.text();
+    assert.match(text, /"delta":"OK"/);
+    assert.doesNotMatch(text, /"status":"failed"/);
+    assert.equal((await terminal(again.headers.get("x-workos-run-id"))).status, "succeeded");
+    assert.equal((await request(base + "/chat", { repeatRunId })).status, 409);
+    repeatRunId = again.headers.get("x-workos-run-id");
+  }
+  await checkButton("重新生成回复");
+  const detail = await (await request(base)).json();
+  assert.deepEqual(detail.messages.filter(m => m.role === "user").map(m => m.text),
+    ["Reply OK", "Try again", "重试回复", "重新生成回复"]);
+  console.log("Web stop, replay, failure, retry and regeneration verified");
 }
 
 try {
@@ -232,6 +300,7 @@ try {
       assert.equal(calls, previousCalls + 2);
       console.log(restart ? "Agent restart recovered" : "Worker crash recovered");
     }
+    if (process.argv.includes("--web")) await verifyWebControls();
   }
 } finally {
   await Promise.all([...children].map(async child => {

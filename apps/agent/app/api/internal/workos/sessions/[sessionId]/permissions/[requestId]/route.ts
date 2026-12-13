@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ se
   if (!session) return NextResponse.json({ error: "SESSION_NOT_FOUND" }, { status: 404 });
   const { userId, reply, feedback } = parsed.data;
   const owner = { userId, workspaceId: session.workspaceId };
-  const run = await RunModel.findOne({ sessionId, ...owner, active: true, status: "waiting_approval" }).lean();
+  const run = await RunModel.findOne({ sessionId, ...owner, active: true, dshPhase: "running", status: "waiting_approval" }).lean();
   if (!run || !await TaskModel.findOne({ taskId: run.taskId, ...owner }).lean()) {
     return NextResponse.json({ error: "SESSION_NOT_FOUND" }, { status: 404 });
   }

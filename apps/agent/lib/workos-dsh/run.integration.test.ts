@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { expect, it, vi } from "vitest";
 
+import { POST as stop } from "@/app/api/internal/workos/runs/[runId]/stop/route";
 import { POST as create } from "@/app/api/internal/workos/tasks/route";
 import { POST as followUp } from "@/app/api/internal/workos/sessions/[sessionId]/messages/route";
 import { POST as reply } from "@/app/api/internal/workos/sessions/[sessionId]/permissions/[requestId]/route";
@@ -35,6 +36,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
   const requests: { taskRunId: string; messages: { role: string; content: string }[]; requestId: string }[] = [];
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
+  let mode: "normal" | "stream" | "approval" = "normal";
   const server = createServer(async (req, res) => {
     let json = "";
     for await (const chunk of req) json += chunk;
@@ -60,8 +62,9 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
       }) + "\n\n");
     }
     send({ role: "assistant", content: "收到" });
+    if (mode === "stream") return;
     if (step === 1) await hold;
-    const name = step === 1 ? "workos_update_note" : step === 3 ? "workos_update_todo" : "";
+    const name = step === 1 ? "workos_update_note" : step === 3 || mode === "approval" ? "workos_update_todo" : "";
     const args = step === 1 ? { noteId: "note_1", expectedRevision: 1, markdown: "修改" } : { todoId: "todo_1", status: "done" };
     if (name) send({ tool_calls: [{ index: 0, id: "call_" + step, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
     send({}, name ? "tool_calls" : "stop");
@@ -144,8 +147,45 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     await terminal(third.runId, "failed");
     expect(requests).toHaveLength(5);
     expect(new Set(requests.map(r => r.requestId)).size).toBe(5);
-    const fourth = await (await follow()).json();
+    const repeat = (repeatRunId: string) => followUp(request({ repeatRunId }), { params: Promise.resolve({ sessionId }) });
+    expect((await repeat(second.runId)).status).toBe(409);
+    const fourth = await (await repeat(third.runId)).json();
     await terminal(fourth.runId, "succeeded");
+
+    expect(requests.at(-1)?.messages.at(-1)?.content).toContain("继续");
+    expect(JSON.stringify(requests.at(-1))).not.toContain("workos_create_note");
+    const retryTools = (requests.at(-1) as unknown as { tools: { function: { name: string } }[] }).tools;
+    expect(retryTools.map(t => t.function.name)).toEqual(["workos_read_note"]);
+    const cancel = (runId: string, owner = userId) => stop(request({ userId: owner, sessionId }), { params: Promise.resolve({ runId }) });
+    mode = "stream";
+    const streaming = await (await repeat(fourth.runId)).json();
+    await vi.waitFor(async () => {
+      const events = await mongoEventLog.read(sessionId, 0, 500);
+      expect(events.at(-1)?.type).toBe("message.part.delta");
+      expect(requests.at(-1)?.taskRunId).toBe(streaming.runId);
+    }, wait);
+    expect((await cancel(streaming.runId, "507f1f77bcf86cd799439012")).status).toBe(404);
+    expect((await cancel(fourth.runId)).status).toBe(409);
+    expect((await cancel(streaming.runId)).status).toBe(202);
+    await terminal(streaming.runId, "cancelled");
+    expect((await cancel(streaming.runId)).status).toBe(200);
+    expect((await mongoSessionStore.getMessages(sessionId)).at(-1)?.parts).toContainEqual(expect.objectContaining({ text: "收到" }));
+    mode = "approval";
+    const pending = await (await follow()).json();
+    const approval = await vi.waitFor(async () => {
+      const row = await ApprovalRequestModel.findOne({ runId: pending.runId, status: "pending" }).lean();
+      expect(row).toBeTruthy();
+      return row!;
+    }, wait);
+    expect((await cancel(pending.runId)).status).toBe(202);
+    const late = await reply(request({ reply: "once" }), { params: Promise.resolve({ sessionId, requestId: approval.requestId }) });
+    expect(late.status).toBe(404);
+    await terminal(pending.runId, "cancelled");
+    expect(await ApprovalRequestModel.exists({ runId: pending.runId, status: "pending" })).toBeFalsy();
+    expect(actions).toHaveLength(1);
+    expect(await WorkspaceBudgetPolicyModel.findOne({ workspaceId }).lean()).toMatchObject({ reservedRuns: 0 });
+    mode = "normal";
+    await terminal((await (await follow()).json()).runId, "succeeded");
 
     const legacyId = "ses_legacy";
     const legacy = { ...(await mongoSessionStore.getSession(sessionId))!, id: legacyId };

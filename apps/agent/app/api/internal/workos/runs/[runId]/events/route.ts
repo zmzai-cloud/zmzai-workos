@@ -45,7 +45,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ run
   if (!run) return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });
   const session = await getOwnedWorkosSession(run.sessionId, userId);
   if (!session || session.workspaceId !== run.workspaceId) return NextResponse.json({ error: "RUN_NOT_FOUND" }, { status: 404 });
-  const sinceSeq = fromRunStart ? await currentRunStartSeq(session.id, run.createdAt) : Number(rawSeq);
+  const sinceSeq = fromRunStart ? run.dshStartSeq ?? await currentRunStartSeq(session.id, run.createdAt) : Number(rawSeq);
   const encoder = new TextEncoder();
   const abort = new AbortController();
   const onAbort = () => abort.abort();
@@ -56,6 +56,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ run
       try {
         for await (const event of subscribeFrameworkEvents(session.id, { sinceSeq, signal: abort.signal })) {
           controller.enqueue(encoder.encode(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify({ ...event.data, _seq: event.seq, _at: event.at })}\n\n`));
+          if (fromRunStart && (event.type === "session.error" || (event.type === "session.status" && event.data.status === "idle"))) break;
         }
       } catch {
         // Abort or durable-store failure: close without disclosing event data.

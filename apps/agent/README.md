@@ -62,7 +62,7 @@ flowchart LR
   M -->|SSE 和重连回放| W
 ```
 
-WorkOS 的任务创建和会话续聊只调度 DSH。旧会话首次续聊带入最近 12 个可见文本片段，合计至多 12,000 个字符。旧工具调用不会重放。已初始化的 DSH 日志缺失时本轮失败。Quill、自动化等入口仍按原有路径执行。
+WorkOS 的对话创建和续聊只调度 DSH。停止生成只影响指定轮次，保留已经保存的文字和成果，未决审批随本轮结束失效。已提交的操作不会回滚。重试和重新生成从服务端读取上一轮的原始问题，另起一轮只读回复，保留原回答。旧会话首次续聊带入最近 12 个可见文本片段，合计至多 12,000 个字符。旧工具调用不会重放。已初始化的 DSH 日志缺失时本轮失败。Quill、自动化等入口仍按原有路径执行。
 
 本地使用 MongoDB 副本集。在 Node 24.9+ 环境安装独立 Worker 依赖，Agent 宿主可使用 Node 22。下列集成测试需要本机 127.0.0.1:27017 的 rs0，创建随机测试库和临时会话目录，使用本机模拟的 Relay 和 WorkOS 动作服务。
 
@@ -80,6 +80,8 @@ WORKOS_DSH_INTEGRATION=1 pnpm exec vitest run lib/workos-dsh/run.integration.tes
 
 ```bash
 DSH_SAMPLES=30 node scripts/verify-workos-dsh.mjs
+# 另行构建 apps/web 后，可同时验证 Web 登录态、停止、重连、503 重试及重新生成
+node scripts/verify-workos-dsh.mjs --web
 ```
 
 默认使用本机固定 SSE 响应。每组包含一次新建和一次原生续聊，报告从请求发出到首个正文增量入库、Run 完结的毫秒数和 Worker 采样峰值 RSS。最后分别强制终止 Worker 和 Agent，提前过期测试租约，验证预算释放、旧轮失败、没有自动重发和新轮可用。CI 在 Ubuntu 上执行同样的检查。

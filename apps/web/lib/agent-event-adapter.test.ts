@@ -84,12 +84,21 @@ describe("agent-event-adapter", () => {
     expect(run).toMatchObject({ data: { status: "failed", error: { name: "APIError" } } });
   });
 
-  it("上游未发终态就断开：兜底 finish 收流，Chat 不至于永远「正在回复」", async () => {
+  it("上游提前断开时标记 interrupted，允许客户端恢复", async () => {
     const upstream = sse(
       { event: "message.updated", seq: 1, data: { message: { id: "msg_a1", role: "assistant" } } },
       { event: "message.part.updated", seq: 2, data: { part: { ...textPart, text: "写了一半" } } },
     );
     const chunks = await readChunks(agentEventsToUIMessageStreamResponse(upstream, "run_run1"));
+    expect(chunks.at(-1)).toEqual({ type: "finish", finishReason: "interrupted" });
+  });
+
+  it("停止生成后将 idle 映射为 cancelled，避免误报成功", async () => {
+    const chunks = await readChunks(agentEventsToUIMessageStreamResponse(sse(
+      { event: "session.summary", seq: 7, data: { kind: "aborted", text: "用户停止生成" } },
+      { event: "session.status", seq: 8, data: { status: "idle" } },
+    ), "run_run1"));
+    expect(chunks).toContainEqual(expect.objectContaining({ type: "data-run", data: { seq: 8, status: "cancelled" } }));
     expect(chunks.at(-1)).toEqual({ type: "finish", finishReason: "stop" });
   });
 

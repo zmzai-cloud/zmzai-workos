@@ -21,7 +21,7 @@ export async function legacyHistory(sessionId: string) {
 export class Transcript {
   readonly assistant: Assistant;
   private textPart?: TextPart;
-  private user: MessageInfo;
+  readonly user: MessageInfo;
   text = "";
 
   constructor(private session: SessionInfo, private prompt: string) {

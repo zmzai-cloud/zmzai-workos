@@ -7,7 +7,7 @@ import { getToolName, isToolUIPart } from "ai";
 
 import { Badge, Button, Card, Icon, Markdown, PermissionCard, ToolCard, type PermissionReply, type ToolCall } from "@zmzai/theme";
 
-import type { AgentSessionListItem } from "@/lib/agent-client";
+import type { AgentConversationDetail, AgentSessionListItem } from "@/lib/agent-client";
 import type { NoteView } from "@/lib/domain/notes";
 import type { TodoView } from "@/lib/domain/todos";
 import { MemoryStatus } from "@/components/memory-status";
@@ -16,7 +16,7 @@ import { NoteEditor } from "@/components/note-editor";
 import { isDomainUpdate, WorkosApproval } from "@/components/workos-approval";
 import { CloudMascot, type CloudMascotState } from "@/components/cloud-mascot";
 import { createAgentChatTransport, type WorkosChatMessage, type WorkosChatPart, type WorkosPermissionEvent, type WorkosRunStatus } from "@/lib/agent-chat-transport";
-import { conversationPartsToUIMessageParts, preserveReplaySnapshot } from "@/lib/conversation-history";
+import { conversationPartsToUIMessageParts, preserveReplaySnapshot, toInitialMessages } from "@/lib/conversation-history";
 
 export type ConversationOutcomes = { notes: NoteView[]; todos: TodoView[] };
 
@@ -69,7 +69,7 @@ function AssistantParts({ parts, idle }: { parts: WorkosChatPart[]; idle: boolea
   );
 }
 
-export function ConversationView({ recentSessions = [], initial, initialMessages, memoryOrigin }: { recentSessions?: AgentSessionListItem[]; initial: { session: { id: string; title: string; workspaceId: string }; workspaceName?: string; latestRun: { runId: string; sessionId: string; status: string; active: boolean } | null; memory: MemoryReceipt | null; memoryEnabled?: boolean; outcomes: ConversationOutcomes }; initialMessages: WorkosChatMessage[]; memoryOrigin: string | null }) {
+export function ConversationView({ recentSessions = [], initial, initialMessages, memoryOrigin }: { recentSessions?: AgentSessionListItem[]; initial: { session: { id: string; title: string; workspaceId: string }; workspaceName?: string; latestRun: AgentConversationDetail["latestRun"]; memory: MemoryReceipt | null; memoryEnabled?: boolean; outcomes: ConversationOutcomes }; initialMessages: WorkosChatMessage[]; memoryOrigin: string | null }) {
   const sessionId = initial.session.id;
   const [prompt, setPrompt] = useState("");
   const [draftLoaded, setDraftLoaded] = useState(false);
@@ -83,6 +83,10 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
   const [newReply, setNewReply] = useState(false);
   /** 页面加载时有活跃 Run：resume 期间保持「正在回复」门控（Chat 侧无先导状态可推导）。 */
   const [resuming, setResuming] = useState(initial.latestRun?.active === true);
+  const [stopping, setStopping] = useState(initial.latestRun?.active && initial.latestRun.dshPhase === "stopping");
+  const [liveId, setLiveId] = useState(initial.latestRun?.active && initial.latestRun.dshPhase ? initial.latestRun.runId : null);
+  const repeatPending = useRef(false);
+  const awaitingTerminal = useRef(initial.latestRun?.active === true);
   const [replaySnapshot, setReplaySnapshot] = useState<WorkosChatMessage | null>(null);
   const [sideRun, setSideRun] = useState<WorkosRunStatus | null>(null);
   const [runMeta, setRunMeta] = useState({ latestRun: initial.latestRun, memory: initial.memory });
@@ -101,20 +105,28 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
   const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const transportRef = useRef<ReturnType<typeof createAgentChatTransport> | null>(null);
-  if (!transportRef.current) transportRef.current = createAgentChatTransport(sessionId);
   const messagesRef = useRef<WorkosChatMessage[]>(initialMessages);
 
-  const refreshOutcomes = useCallback(async () => {
+  const refreshVersion = useRef(0);
+  const refreshOutcomes = useCallback(async (restoreHistory = false) => {
+    const version = ++refreshVersion.current;
     try {
       const response = await fetch(`/api/conversations/${encodeURIComponent(sessionId)}`, { cache: "no-store" });
       if (!response.ok) return;
-      const next = await response.json() as { outcomes: ConversationOutcomes; latestRun: typeof initial.latestRun; memory: typeof initial.memory; messages?: Array<{ id: string; role: string; parts?: Parameters<typeof conversationPartsToUIMessageParts>[0] }> };
+      const next = await response.json() as AgentConversationDetail & { outcomes: ConversationOutcomes };
+      if (version !== refreshVersion.current) return;
+      if (restoreHistory && !next.latestRun?.active) {
+        setMessages(toInitialMessages(next));
+        setSideRun(null);
+        setReplaySnapshot(null);
+        setApprovals(new Map());
+      }
       setOutcomes(next.outcomes);
       setRunMeta((previous) => ({ latestRun: next.latestRun, memory: mergeMemoryReceipt(previous.memory, next.memory) }));
       // 新对话竞态自愈：dashboard 跳转时用户消息可能还没落库（初始历史为空），
       // resume 重放又只折 assistant——这里把落库后的用户气泡补回到最前。
       const current = messagesRef.current;
-      if (next.messages && current.length > 0 && current[0]!.role === "assistant" && current[0]!.id.startsWith("run_")) {
+      if (!restoreHistory && next.messages && current.length > 0 && current[0]!.role === "assistant" && current[0]!.id.startsWith("run_")) {
         const missing = next.messages.filter((message) => message.role === "user" && !current.some((local) => local.id === message.id));
         if (missing.length > 0) setMessages([
           ...missing.map((message) => ({ id: message.id, role: "user" as const, parts: conversationPartsToUIMessageParts(message.parts ?? []) })),
@@ -132,6 +144,44 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
       void refreshOutcomes();
     }, 1_200);
   }, [refreshOutcomes]);
+
+  if (!transportRef.current) transportRef.current = createAgentChatTransport(sessionId, (id) => {
+    if (id) {
+      awaitingTerminal.current = true;
+      setLiveId(id);
+    } else if (awaitingTerminal.current) {
+      // A 204 has no stream and the SDK does not call onFinish. The run
+      // may have completed between the page load and the reconnect request.
+      awaitingTerminal.current = false;
+      setLiveId(null);
+      setStopping(false);
+      resumeAttempts.current = 0;
+      if (outcomesTimer.current) clearTimeout(outcomesTimer.current);
+      outcomesTimer.current = null;
+      void refreshOutcomes(true).finally(() => setResuming(false));
+    }
+  });
+
+  function reconnect(last?: WorkosChatMessage) {
+    const attempt = ++resumeAttempts.current;
+    if (attempt > 6) {
+      awaitingTerminal.current = false;
+      resumeAttempts.current = 0;
+      setLiveId(null);
+      setStopping(false);
+      setSideRun(null);
+      setResuming(false);
+      setError("连接中断，自动重连未成功，请稍后刷新页面重试。");
+      return;
+    }
+    awaitingTerminal.current = true;
+    setResuming(true);
+    if (last?.role === "assistant") {
+      setReplaySnapshot((current) => !current || JSON.stringify(last.parts).length > JSON.stringify(current.parts).length ? last : current);
+    }
+    if (resumeTimer.current) clearTimeout(resumeTimer.current);
+    resumeTimer.current = setTimeout(() => { void chat.resumeStream().catch(() => undefined); }, Math.min(1000 * 2 ** (attempt - 1), 30_000));
+  }
 
   const chat = useChat({
     id: sessionId,
@@ -153,31 +203,38 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
           scheduleOutcomesRefresh();
         }
       } else if (part.type === "data-run") {
-        resumeAttempts.current = 0;
         setSideRun(part.data);
         if (part.data.status === "idle") setResuming(false);
       } else if (part.type === "data-activity" && outcomeActivity.has(part.data.type)) {
         scheduleOutcomesRefresh();
       }
     },
-    onFinish: () => {
+    onFinish: ({ isError, finishReason, message }) => {
+      if (isError) return; // onError owns reconnect scheduling.
+      if (finishReason === "interrupted") return reconnect(message);
+      resumeAttempts.current = 0;
+      awaitingTerminal.current = false;
+      setApprovals(new Map());
       setResuming(false);
+      setStopping(false);
+      setLiveId(null);
       setReplaySnapshot(null);
+      void refreshOutcomes();
       scheduleOutcomesRefresh();
     },
     onError: () => {
       const last = chat.messages.at(-1);
-      if (last?.role === "assistant") {
-        // 中断自愈：整段重放续上（带指数退避与上限，防服务不可达时打转）
-        const attempt = resumeAttempts.current + 1;
-        if (attempt > 6) { setResuming(false); setError("连接中断，自动重连未成功，请稍后刷新页面重试。"); return; }
-        setResuming(true);
-        setReplaySnapshot((current) => !current || JSON.stringify(last.parts).length > JSON.stringify(current.parts).length ? last : current);
-        resumeAttempts.current = attempt;
-        if (resumeTimer.current) clearTimeout(resumeTimer.current);
-        resumeTimer.current = setTimeout(() => { void chat.resumeStream().catch(() => undefined); }, Math.min(1000 * 2 ** (attempt - 1), 30_000));
+      if (last?.role === "assistant" || awaitingTerminal.current) {
+        reconnect(last);
       } else if (last?.role === "user") {
         setResuming(false);
+        setSideRun(null);
+        if (repeatPending.current) {
+          chat.setMessages(chat.messages.slice(0, -1));
+          setError("未能重新生成回复，请刷新对话后重试。");
+          void refreshOutcomes(true);
+          return;
+        }
         // 发送失败：把没送出去的用户消息退回输入框
         setPrompt(last.parts.filter((part): part is { type: "text"; text: string } => part.type === "text").map((part) => part.text).join(""));
         chat.setMessages(chat.messages.slice(0, -1));
@@ -226,10 +283,40 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
     else setNewReply(true);
   }, [displayedMessages]);
 
+  async function stopGeneration() {
+    if (!liveId || stopping) return;
+    setStopping(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/conversations/${encodeURIComponent(sessionId)}/stop`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId: liveId }),
+      });
+      if (!response.ok) throw new Error();
+    } catch {
+      setStopping(false);
+      setError("未能停止本轮回复，请刷新确认当前状态。");
+    }
+  }
+
+  const latest = runMeta.latestRun;
+  const repeatLabel = latest?.status === "failed" ? "重试回复" : "重新生成回复";
+  async function repeatReply() {
+    if (!draftLoaded || runActive || latest?.active || !latest?.dshPromptId || repeatPending.current) return;
+    ++refreshVersion.current;
+    setError("");
+    setSideRun({ seq: 0, status: "running" });
+    repeatPending.current = true;
+    try {
+      await sendMessage({ text: repeatLabel }, { body: { repeatRunId: latest.runId } });
+    } catch { /* onError */ }
+    finally { repeatPending.current = false; }
+  }
+
   async function send(event: React.FormEvent) {
     event.preventDefault();
     const text = prompt.trim();
     if (!draftLoaded || !text || runActive) return;
+    ++refreshVersion.current;
     setError("");
     setPrompt("");
     setReplaySnapshot(null);
@@ -292,22 +379,18 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
   const bankHref = memoryBankHref(memoryOrigin, bankId);
   const approvalList = useMemo(() => [...approvals.values()], [approvals]);
 
-  const badgeStatus = approvalList.length > 0 || sideRun?.status === "waiting_permission" || runMeta.latestRun?.status === "waiting_approval"
-    ? "waiting_approval"
-    : sideRun?.status === "waiting_input" || runMeta.latestRun?.status === "waiting_input" ? "waiting_input"
-    : runActive ? "running"
-    : sideRun?.status === "failed" ? "failed"
-    // 流里看到的 idle 是本次 Run 的权威终态；latestRun 投影可能滞后（仍是
-    // created/queued），未终态时按已完成显示，落库后自然纠正。
-    : sideRun?.status === "idle" ? (["succeeded", "failed", "cancelled"].includes(runMeta.latestRun?.status ?? "") ? runMeta.latestRun?.status! : "succeeded")
-    : runMeta.latestRun?.status ?? "";
+  const badgeStatus = sideRun?.status === "cancelled" || sideRun?.status === "failed" ? sideRun.status
+    : sideRun?.status === "idle" ? "succeeded"
+    : approvalList.length > 0 || sideRun?.status === "waiting_permission" ? "waiting_approval"
+    : sideRun?.status === "waiting_input" ? "waiting_input"
+    : runActive ? "running" : latest?.status ?? "";
   const runFailed = badgeStatus === "failed" || (!!sideRun?.error && !runActive);
 
   // 小云状态与真实运行绑定：运行中思考；成功后短暂完成态；其余陪伴。
   const [celebrate, setCelebrate] = useState(false);
   const prevActive = useRef(runActive);
   useEffect(() => {
-    if (prevActive.current && !runActive && (runMeta.latestRun?.status === "succeeded" || sideRun?.status === "idle")) {
+    if (prevActive.current && !runActive && badgeStatus === "succeeded") {
       setCelebrate(true);
       const timer = setTimeout(() => setCelebrate(false), 2_800);
       prevActive.current = runActive;
@@ -362,8 +445,8 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
               {approvalList.map((approval) => (
                 <div key={approval.id} className="space-y-2">
                   {isDomainUpdate(approval.permission, approval.metadata) ? (
-                    <WorkosApproval metadata={approval.metadata} contextVersion={outcomes.notes.map((note) => `${note.noteId}:${note.revision}`).join(",") + outcomes.todos.map((todo) => `${todo.todoId}:${todo.updatedAt}`).join(",")} busy={approvalBusy !== null || !noteReady} onReply={(reply) => void replyApproval(approval.id, reply)} onOpenNote={(noteId) => void openNote(noteId)} />
-                  ) : <PermissionCard request={{ id: approval.id, permission: approval.permission, patterns: approval.patterns, metadata: approval.metadata }} busy={approvalBusy === approval.id} onReply={(reply, feedback) => void replyApproval(approval.id, reply, feedback)} />}
+                    <WorkosApproval metadata={approval.metadata} contextVersion={outcomes.notes.map((note) => `${note.noteId}:${note.revision}`).join(",") + outcomes.todos.map((todo) => `${todo.todoId}:${todo.updatedAt}`).join(",")} busy={stopping || approvalBusy !== null || !noteReady} onReply={(reply) => void replyApproval(approval.id, reply)} onOpenNote={(noteId) => void openNote(noteId)} />
+                  ) : <PermissionCard request={{ id: approval.id, permission: approval.permission, patterns: approval.patterns, metadata: approval.metadata }} busy={stopping || approvalBusy === approval.id} onReply={(reply, feedback) => void replyApproval(approval.id, reply, feedback)} />}
                 </div>
               ))}
             </div>
@@ -421,8 +504,21 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
           <textarea id="message" value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={2} maxLength={32768} placeholder="写下下一条消息…" disabled={!draftLoaded || runActive} className="mt-3 w-full resize-none border border-line bg-paper px-3 py-3 text-sm text-ink placeholder:text-ink-3 disabled:opacity-60" />
           {error || sideRun?.error ? <p role="alert" className="mt-2 text-sm text-red-700">{error || `运行出错：${sideRun?.error?.message ?? ""}`}</p> : null}
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={!draftLoaded || runActive || !prompt.trim()}>{chat.status === "submitted" ? "发送中…" : "发送消息"}</Button>
-            {runActive ? <span className="text-xs text-ink-3">当前回复结束后可以继续发送。</span> : null}
+            {runActive ? (
+              <Button type="button" variant="secondary" disabled={!liveId || stopping} onClick={() => void stopGeneration()}>
+                {stopping ? "正在停止…" : liveId ? "停止生成" : "连接中…"}
+              </Button>
+            ) : (
+              <>
+                <Button type="submit" disabled={!draftLoaded || !prompt.trim()}>发送消息</Button>
+                {latest?.dshPromptId && !latest.active ? (
+                  <>
+                    <Button type="button" variant="secondary" onClick={() => void repeatReply()}>{repeatLabel}</Button>
+                    <span className="text-xs text-ink-3">仅生成回复，不重复执行修改。</span>
+                  </>
+                ) : null}
+              </>
+            )}
           </div>
         </form>
       </section>

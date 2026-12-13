@@ -118,7 +118,7 @@ export type AgentConversationDetail = {
   session: { id: string; title: string; workspaceId: string };
   workspaceName?: string;
   messages: Array<{ id: string; role: string; text: string; createdAt: number; parts?: AgentConversationPart[] }>;
-  latestRun: { runId: string; sessionId: string; status: string; active: boolean } | null;
+  latestRun: { runId: string; sessionId: string; status: string; active: boolean; dshPromptId?: string; dshPhase?: string } | null;
   memory: MemoryReceipt | null;
   memoryEnabled?: boolean;
 };
@@ -190,9 +190,16 @@ export async function fetchAgentConversation(userId: string, sessionId: string):
   return (await agentRequest(path)).json() as Promise<AgentConversationDetail>;
 }
 
-export async function sendAgentConversationMessage(userId: string, sessionId: string, prompt: string): Promise<{ runId: string; status: string }> {
+export async function sendAgentConversationMessage(userId: string, sessionId: string, message: string | { repeatRunId: string }): Promise<{ runId: string; status: string }> {
   const path = `/api/internal/workos/sessions/${encodeURIComponent(sessionId)}/messages`;
-  return (await agentRequest(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, prompt }) })).json();
+  return (await agentRequest(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, ...(typeof message === "string" ? { prompt: message } : message) }) })).json();
+}
+
+export async function stopAgentConversation(userId: string, sessionId: string, runId: string) {
+  const path = `/api/internal/workos/runs/${encodeURIComponent(runId)}/stop`;
+  await agentRequest(path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, sessionId }),
+  });
 }
 
 export async function fetchAgentEventStream(userId: string, runId: string, sinceSeq: number, signal: AbortSignal, options: { fromRunStart?: boolean } = {}): Promise<Response> {
