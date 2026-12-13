@@ -28,12 +28,13 @@ export type WorkspaceSummary = {
 };
 
 function toWorkspaceSummary(workspace: {
+  _id: { getTimestamp(): Date };
   workspaceId: string;
   name: string;
-  description: string;
+  description?: string;
   currentRevisionId?: string | null;
-  defaultModel: string;
-  approvalMode: ApprovalMode;
+  defaultModel?: string;
+  approvalMode?: ApprovalMode;
   prompt?: string;
   steps?: number;
   tools?: string[];
@@ -42,18 +43,20 @@ function toWorkspaceSummary(workspace: {
   connectorIds?: string[];
   knowledgeBase?: Array<{ entryId: string; title: string; content: string }>;
   permission?: unknown;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt?: Date;
+  updatedAt?: Date;
 }): WorkspaceSummary {
+  // Memory 建库只写入归属和名称。读取时沿用通用智能体的默认配置，不回写共享记录。
+  const createdAt = workspace.createdAt ?? workspace._id.getTimestamp();
   // permission 从 mongoose lean 出来是 plain array，类型断言对齐。
   const permission = (Array.isArray(workspace.permission) ? workspace.permission : []) as Array<{ permission: string; pattern: string; action: "allow" | "deny" | "ask" }>;
   return {
     id: workspace.workspaceId,
     name: workspace.name,
-    description: workspace.description,
+    description: workspace.description ?? "",
     currentRevisionId: workspace.currentRevisionId ?? null,
-    defaultModel: workspace.defaultModel,
-    approvalMode: workspace.approvalMode,
+    defaultModel: workspace.defaultModel?.trim() || defaultRelayModel,
+    approvalMode: workspace.approvalMode ?? "ask",
     prompt: workspace.prompt ?? "",
     steps: workspace.steps ?? 12,
     tools: workspace.tools ?? [],
@@ -62,8 +65,8 @@ function toWorkspaceSummary(workspace: {
     connectorIds: workspace.connectorIds ?? [],
     knowledgeBase: workspace.knowledgeBase ?? [],
     permission,
-    createdAt: workspace.createdAt.toISOString(),
-    updatedAt: workspace.updatedAt.toISOString(),
+    createdAt: createdAt.toISOString(),
+    updatedAt: (workspace.updatedAt ?? createdAt).toISOString(),
   };
 }
 

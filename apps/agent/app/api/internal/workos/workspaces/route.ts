@@ -7,7 +7,7 @@ import { isMemoryConfigured } from "@/lib/memory/provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const cursorSchema = z.object({ createdAt: z.iso.datetime(), workspaceId: z.string().min(1).max(64) }).strict();
+const cursorSchema = z.object({ createdAt: z.iso.datetime().nullable(), workspaceId: z.string().min(1).max(64) }).strict();
 
 export async function GET(request: NextRequest) {
   if (!isWorkosServiceAuthorized(request)) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
@@ -27,13 +27,20 @@ export async function GET(request: NextRequest) {
     }
   }
   await connectMongo();
-  const createdAt = cursor ? new Date(cursor.createdAt) : null;
-  const workspaces = await WorkspaceModel.find({ userId, ...(cursor ? { $or: [{ createdAt: { $gt: createdAt } }, { createdAt, workspaceId: { $gt: cursor.workspaceId } }] } : {}) })
+  // MongoDB sorts undated Memory banks before dated workspaces.
+  const createdAt = cursor?.createdAt ? new Date(cursor.createdAt) : null;
+  const afterCursor = cursor ? {
+    $or: [
+      { createdAt: createdAt ? { $gt: createdAt } : { $type: "date" as const } },
+      { createdAt, workspaceId: { $gt: cursor.workspaceId } },
+    ],
+  } : {};
+  const workspaces = await WorkspaceModel.find({ userId, ...afterCursor })
     .sort({ createdAt: 1, workspaceId: 1 }).limit(limit + 1).select({ workspaceId: 1, name: 1, createdAt: 1 }).lean();
   const page = workspaces.slice(0, limit);
   const last = page.at(-1);
   const nextCursor = workspaces.length > limit && last
-    ? Buffer.from(JSON.stringify({ createdAt: last.createdAt.toISOString(), workspaceId: last.workspaceId })).toString("base64url") : null;
+    ? Buffer.from(JSON.stringify({ createdAt: last.createdAt?.toISOString() ?? null, workspaceId: last.workspaceId })).toString("base64url") : null;
   const memoryEnabled = isMemoryConfigured();
   return NextResponse.json({ items: page.map(({ workspaceId, name }) => ({ workspaceId, name, memoryEnabled })), nextCursor }, { headers: { "cache-control": "no-store" } });
 }

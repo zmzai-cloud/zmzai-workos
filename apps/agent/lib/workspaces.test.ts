@@ -71,6 +71,21 @@ describe("toWorkspaceSummary (via getWorkspace)", () => {
     expect(result).toMatchObject({ prompt: "", steps: 12, tools: [], skillIds: [], pluginIds: [], connectorIds: [], knowledgeBase: [], permission: [] });
   });
 
+  it("reads a Memory bank as a workspace without changing persisted settings", async () => {
+    const bank = { _id: { getTimestamp: () => createdAt }, workspaceId: "lec_test", name: "Lectern", description: "" };
+    workspaceModel.findOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(bank) });
+    expect(await getWorkspace("user_1", "lec_test")).toMatchObject({
+      defaultModel: "deepseek-v4-flash", approvalMode: "ask", steps: 12,
+      createdAt: createdAt.toISOString(), updatedAt: createdAt.toISOString(),
+    });
+    expect(bank).not.toHaveProperty("defaultModel");
+  });
+
+  it.each([["   ", "deepseek-v4-flash"], ["glm-5.3", "glm-5.3"]])("resolves model %j", async (defaultModel, expected) => {
+    workspaceModel.findOne.mockReturnValue({ lean: vi.fn().mockResolvedValue({ ...rawWorkspace, defaultModel }) });
+    expect((await getWorkspace("user_1", "ws_test"))?.defaultModel).toBe(expected);
+  });
+
   it("returns null when workspace does not exist", async () => {
     workspaceModel.findOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
     expect(await getWorkspace("user_1", "ws_missing")).toBeNull();

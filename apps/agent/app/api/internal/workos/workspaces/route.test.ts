@@ -37,3 +37,13 @@ it("round trips a tied-timestamp cursor without leaking workspace configuration"
  const response = await GET(req("&limit=1")); const body = await response.json(); expect(body.items).toEqual([{ workspaceId: "ws_a", name: "A", memoryEnabled: expect.any(Boolean) }]); expect(body.nextCursor).toEqual(expect.any(String));
  m.workspaces.mockReturnValue(chain([])); await GET(req(`&cursor=${encodeURIComponent(body.nextCursor)}`)); expect(m.workspaces).toHaveBeenLastCalledWith({ userId, $or: [{ createdAt: { $gt: createdAt } }, { createdAt, workspaceId: { $gt: "ws_a" } }] });
 });
+it("continues past Memory banks without timestamps and includes dated workspaces", async () => {
+  m.workspaces.mockReturnValue(chain([{ workspaceId: "lec_a", name: "A" }, { workspaceId: "lec_b", name: "B" }]));
+  const { nextCursor } = await (await GET(req("&limit=1"))).json();
+  expect(nextCursor).toEqual(expect.any(String));
+  m.workspaces.mockReturnValue(chain([]));
+  await GET(req(`&cursor=${encodeURIComponent(nextCursor)}`));
+  expect(m.workspaces).toHaveBeenLastCalledWith({ userId, $or: [
+    { createdAt: { $type: "date" } }, { createdAt: null, workspaceId: { $gt: "lec_a" } },
+  ] });
+});

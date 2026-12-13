@@ -351,6 +351,20 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     expect(qaEvents.some(event => event.type === "task.failed")).toBe(true);
     await terminal(await launch("仅回复文字"), "succeeded", taskSession.id);
 
+    // Memory registers ownership in the same collection without Agent settings or timestamps.
+    const bankId = "lec_test";
+    await WorkspaceModel.collection.insertOne({ workspaceId: bankId, userId, name: "Lectern", description: "" });
+    const hello = request({ workspaceId: bankId, goal: "hello" });
+    hello.headers.set("idempotency-key", "test-memory-workspace");
+    const response = await create(hello);
+    expect(response.status).toBe(202);
+    const bankRun = await response.json();
+    await terminal(bankRun.runId, "succeeded", bankRun.sessionId);
+    expect(requests.at(-1)).toMatchObject({ taskRunId: bankRun.runId, model: "deepseek-v4-flash" });
+    expect(await ProductSessionModel.findOne({ sessionId: bankRun.sessionId }).lean()).toMatchObject({
+      workspaceId: bankId, model: { providerId: "relay", modelId: "deepseek-v4-flash" },
+    });
+
     // Missing native state must fail without calling a second engine.
     const count = requests.length;
     vi.stubEnv("WORKOS_DSH_DATA_DIR", join(dir, "empty"));

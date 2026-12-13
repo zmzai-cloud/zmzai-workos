@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   m.env.mockReturnValue({ WORKOS_SERVICE_SECRET_CURRENT: "secret", WORKOS_SERVICE_SECRET_PREVIOUS: "previous" });
   m.session.mockResolvedValue(session);
-  m.workspace.mockReturnValue(chain({ workspaceId: "ws_1", name: "Workspace", defaultModel: "model" }));
+  m.workspace.mockReturnValue(chain({ workspaceId: "ws_1", name: "Workspace", defaultModel: "model", createdAt: new Date(), updatedAt: new Date() }));
   m.run.mockReturnValue(chain(run));
   m.messages.mockResolvedValue([{ info: { id: "msg_1", role: "assistant", time: { created: "now" } }, parts: [{ type: "text", text: "Hello" }, { type: "reasoning", text: "private reasoning" }, { type: "text", text: " world" }] }]);
   m.read.mockResolvedValue({ runId: "run_1", bankId: "ws_1", sessionId: "ses_1", recall: { hits: [{ text: "private fact" }] }, retention: { status: "pending" } });

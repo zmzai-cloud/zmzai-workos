@@ -10,7 +10,7 @@ import { connectMongo } from "@/lib/database/mongodb";
 import { IdempotencyError, claimIdempotency } from "@/lib/idempotency";
 import { createRunForTask, createTaskForSession, taskForSession } from "@/lib/task-run-control";
 import { RunModel, type RunRecord } from "@/models/run";
-import { WorkspaceModel } from "@/models/workspace";
+import { getWorkspace } from "@/lib/workspaces";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "任务请求格式不正确" }, { status: 400 });
   const data = parsed.data;
   await connectMongo();
-  const workspace = await WorkspaceModel.findOne({ workspaceId: data.workspaceId, userId: data.userId }).lean();
+  const workspace = await getWorkspace(data.userId, data.workspaceId);
   if (!workspace) return NextResponse.json({ error: "Workspace 不存在或无权访问" }, { status: 404 });
 
   await ensureWorkosCreationIndexes();
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
         store: defaultStore,
         id: claim.resourceId,
         userId: data.userId,
-        workspaceId: workspace.workspaceId,
+        workspaceId: workspace.id,
         agent: workspace.name,
         model: { providerId: "relay", modelId: workspace.defaultModel },
         prompt: data.goal,
@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
       if (!session) throw error;
     }
   }
-  if (session.userId !== data.userId || session.workspaceId !== workspace.workspaceId) {
+  if (session.userId !== data.userId || session.workspaceId !== workspace.id) {
     return NextResponse.json({ error: "Workspace 不存在或无权访问" }, { status: 404 });
   }
   let task = await taskForSession(session.id);
