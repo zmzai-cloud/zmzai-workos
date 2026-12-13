@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+.DS_Store
+*.log
+.env*
+!.env.example
+.vercel
+.superpowers/
+*.tsbuildinfo
+.gstack/
+.worktrees/
