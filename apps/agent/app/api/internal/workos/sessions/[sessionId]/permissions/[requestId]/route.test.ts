@@ -55,7 +55,7 @@ it("rejects a spoofed or invalid userId", async () => {
 it("atomically decides only the caller's pending request", async () => {
   expect((await POST(req({ userId, reply: "once", feedback: "可以" }), params)).status).toBe(200);
   expect(m.decide).toHaveBeenCalledWith(
-    { requestId: "dsh_1", taskId: "task_1", runId: "run_1", requesterId: userId, status: "pending" },
+    { requestId: "dsh_1", taskId: "task_1", runId: "run_1", requesterId: userId, status: "pending", createdAt: { $gt: expect.any(Date) } },
     { $set: expect.objectContaining({ status: "approved", decidedBy: userId, feedback: "可以" }) },
   );
 });

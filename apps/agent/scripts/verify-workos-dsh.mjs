@@ -50,10 +50,14 @@ async function listen(server) {
   await once(server, "listening");
   return server.address().port;
 }
-async function start(cwd) {
+async function unusedPort() {
   const socket = createServer();
   const port = await listen(socket);
   await new Promise(resolve => socket.close(resolve));
+  return port;
+}
+async function start(cwd, assignedPort) {
+  const port = assignedPort ?? await unusedPort();
   const origin = "http://" + host + ":" + port;
   const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", host, "-p", String(port)], {
     cwd, env: { ...env, RELAY_INTERNAL_ORIGIN: origin }, stdio: "ignore",
@@ -67,6 +71,10 @@ async function start(cwd) {
   return { child, origin };
 }
 
+const webPort = !live && process.argv.includes("--web") ? await unusedPort() : undefined;
+if (webPort) env.WORKOS_INTERNAL_URL = "http://" + host + ":" + webPort;
+let requestedTool;
+let toolResult;
 let calls = 0;
 let hold = false;
 let holdAfterDelta = false;
@@ -81,7 +89,13 @@ const relay = createServer(async (req, res) => {
   res.writeHead(200, { "content-type": "text/event-stream" });
   if (hold) return res.flushHeaders();
   const chunk = { id: "chat", model: "deepseek-v4-flash", object: "chat.completion.chunk", created: 123 };
-  for (const [delta, finish_reason] of [[{ role: "assistant", content: "OK" }, null], [{}, "stop"]]) {
+  const last = JSON.parse(body).messages.at(-1);
+  if (last?.role === "tool") toolResult = last.content;
+  const tool = requestedTool;
+  requestedTool = undefined;
+  const content = tool ? { tool_calls: [{ index: 0, id: "call_" + calls, type: "function",
+    function: { name: tool.name, arguments: JSON.stringify(tool.input) } }] } : { content: "OK" };
+  for (const [delta, finish_reason] of [[{ role: "assistant", ...content }, null], [{}, tool ? "tool_calls" : "stop"]]) {
     res.write("data: " + JSON.stringify({ ...chunk, choices: [{ index: 0, delta, finish_reason }] }) + "\n\n");
     if (holdAfterDelta) return;
   }
@@ -166,7 +180,7 @@ async function verifyWebControls() {
   await db.collection("sessions").insertOne({ userId: user, tokenHash, expiresAt: new Date(Date.now() + 300000) });
   env.SESSION_COOKIE_NAME = "workos_test";
   env.AGENT_INTERNAL_URL = agent.origin;
-  const web = await start(resolve("../web"));
+  const web = await start(resolve("../web"), webPort);
   const request = (path, body) => fetch(web.origin + "/api/conversations" + path, {
     method: body ? "POST" : "GET", headers: { cookie: "workos_test=" + token, "content-type": "application/json" },
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
@@ -220,6 +234,49 @@ async function verifyWebControls() {
   assert.deepEqual(detail.messages.filter(m => m.role === "user").map(m => m.text),
     ["Reply OK", "Try again", "重试回复", "重新生成回复"]);
   console.log("Web stop, replay, failure, retry and regeneration verified");
+
+  await db.collection("zmzaiagentworkspaces").updateOne({ workspaceId }, { $set: { steps: 3 } });
+  async function invoke(name, input) {
+    requestedTool = { name, input };
+    toolResult = undefined;
+    const response = await request(base + "/chat", { prompt: "Test " + name });
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.doesNotMatch(text, /"status":"failed"|"type":"tool-output-error"/);
+    assert.equal((await terminal(response.headers.get("x-workos-run-id"))).status, "succeeded");
+    assert(toolResult, "Expected a tool result for " + name);
+    return toolResult;
+  }
+  const batch = JSON.parse(await invoke("workos_batch", { items: [
+    { tool: "workos_create_note", input: { title: "周报笔记", markdown: "讨论发布计划" } },
+    { tool: "workos_create_todo", input: { title: "周报待办", description: "确认发布时间" } },
+    { tool: "workos_create_todo", input: { title: "周报复查", description: "核对负责人" } },
+  ] }));
+  assert.equal(batch.skipped, 0);
+  assert.equal(batch.results.length, 3);
+  const created = await (await request(base)).json();
+  const batchRunId = created.latestRun.runId;
+  const replay = await fetch(agent.origin + "/api/internal/workos/runs/" + batchRunId + "/events?userId=" + userId + "&fromRunStart=1", {
+    headers: { authorization: "Bearer " + secret }, signal: AbortSignal.timeout(10000),
+  });
+  assert.equal(replay.status, 200);
+  assert.match(await replay.text(), /"status":"idle"/);
+  const found = JSON.parse(await invoke("workos_search", { query: "周报" }));
+  assert.deepEqual(found.failedSources, []);
+  assert.equal(found.notes.length, 1);
+  assert.equal(found.todos.length, 2);
+  assert.match(await invoke("workos_read_note", { noteId: found.notes[0].noteId }), /讨论发布计划/);
+  const todo = JSON.parse(await invoke("workos_read_todo", { todoId: found.todos.find(item => item.title === "周报待办").todoId }));
+  assert.equal(todo.description, "确认发布时间");
+  const { outcomes } = await (await request(base)).json();
+  assert.equal(outcomes.notes.length, 1);
+  assert.equal(outcomes.todos.length, 2);
+  assert.deepEqual(outcomes, created.outcomes);
+  for (const item of [...outcomes.notes, ...outcomes.todos]) {
+    assert.equal(item.sourceSessionId, sessionId);
+    assert.equal(item.sourceRunId, batchRunId);
+  }
+  console.log("DSH batch creation, scoped search, reads and conversation outcomes verified");
 }
 
 try {

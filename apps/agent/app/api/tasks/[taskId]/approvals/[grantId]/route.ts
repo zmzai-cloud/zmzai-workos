@@ -25,7 +25,7 @@ export async function DELETE(_: Request, context: { params: Promise<{ taskId: st
   const revokedAt = new Date();
   await ApprovalGrantModel.updateOne({ grantId, taskId, revokedAt: null }, { $set: { revokedAt } });
   await ApprovalRequestModel.updateOne({ requestId: grant.sourceRequestId, taskId, status: "approved" }, { $set: { status: "revoked", decidedAt: revokedAt, decidedBy: user.id } });
-  const sourceRun = await RunModel.findOne({ runId: grant.sourceRunId, taskId }).select({ sessionId: 1 }).lean();
-  if (sourceRun) await getFrameworkRunner().revokePermission(sourceRun.sessionId, grant.action, grant.resourceScope);
+  const sourceRun = await RunModel.findOne({ runId: grant.sourceRunId, taskId }).select({ sessionId: 1, dshPhase: 1 }).lean();
+  if (sourceRun && !sourceRun.dshPhase) await getFrameworkRunner().revokePermission(sourceRun.sessionId, grant.action, grant.resourceScope);
   return NextResponse.json({ revoked: true }, { headers: { "cache-control": "no-store" } });
 }

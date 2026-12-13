@@ -1,3 +1,4 @@
+import { agentScope } from "./agent-scope";
 import { z } from "zod";
 import type { ClientSession } from "mongoose";
 
@@ -92,13 +93,13 @@ export async function createTodo(userId: string, input: z.output<typeof todoCrea
   return toView(doc)!;
 }
 
-export async function getTodo(userId: string, todoId: string, session?: ClientSession): Promise<TodoView | null> {
-  const query = TodoModel.findOne({ userId, todoId });
+export async function getTodo(userId: string, todoId: string, session?: ClientSession, workspaceId?: string | null): Promise<TodoView | null> {
+  const query = TodoModel.findOne({ userId, todoId, ...agentScope(workspaceId) });
   const doc = await (session ? query.session(session) : query).lean();
   return toView(doc);
 }
 
-export async function updateTodo(userId: string, todoId: string, patch: z.output<typeof todoUpdateInput>, session?: ClientSession): Promise<TodoView> {
+export async function updateTodo(userId: string, todoId: string, patch: z.output<typeof todoUpdateInput>, session?: ClientSession, workspaceId?: string | null): Promise<TodoView> {
   const $set: Record<string, unknown> = {};
   if (patch.title !== undefined) $set.title = patch.title;
   if (patch.description !== undefined) $set.description = patch.description;
@@ -107,7 +108,7 @@ export async function updateTodo(userId: string, todoId: string, patch: z.output
     $set.status = patch.status;
     $set.completedAt = patch.status === "done" ? new Date() : null;
   }
-  const updated = await TodoModel.findOneAndUpdate({ userId, todoId }, { $set }, { new: true, ...(session ? { session } : {}) }).lean();
+  const updated = await TodoModel.findOneAndUpdate({ userId, todoId, ...agentScope(workspaceId) }, { $set }, { new: true, ...(session ? { session } : {}) }).lean();
   if (!updated) throw new Error("TODO_NOT_FOUND");
   return toView(updated)!;
 }

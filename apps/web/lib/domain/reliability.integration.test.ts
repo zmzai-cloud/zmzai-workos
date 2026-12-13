@@ -13,6 +13,9 @@ import { TodoModel } from "@/models/todo";
 import { DomainActionModel } from "@/models/domain-action";
 import { domainActionInput, executeDomainAction } from "./actions";
 import { createNote, updateNote, listNoteSummaries, noteNavigationQuery } from "./notes";
+import { POST as search } from "@/app/api/internal/agent/search/route";
+import { GET as readTarget } from "@/app/api/internal/agent/targets/[kind]/[id]/route";
+import { createTodo } from "./todos";
 import { exportWorkspace, importWorkspace } from "./backup";
 
 const uri = process.env.WORKOS_TEST_MONGODB_URI;
@@ -45,6 +48,40 @@ describe.skipIf(!uri)("real Mongo replica-set reliability", () => {
     agent.detail.mockResolvedValue({ session: { id: "ses_1", workspaceId: "ws_1" }, latestRun: { runId: "run_1" } });
   });
   afterAll(async () => { await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
+
+  it("scopes search, direct reads, and writes to the active workspace plus personal items", async () => {
+    const workspaceId = "ws_1";
+    const headers = { authorization: "Bearer " + process.env.WORKOS_SERVICE_SECRET_CURRENT };
+    const keyword = "周报";
+    const note = await createNote(userId, { title: keyword, markdown: "正文".repeat(200), workspaceId });
+    const todo = await createTodo(userId, { title: keyword, description: "确认", dueAt: null, workspaceId: null });
+    const hidden = await createNote(userId, { title: keyword, markdown: "其他工作区", workspaceId: "ws_2" });
+    const other = await createTodo("507f1f77bcf86cd799439012", { title: keyword, description: "其他用户", dueAt: null, workspaceId });
+    const query = (auth = true) => search(new Request("http://localhost/search", {
+      method: "POST", headers: auth ? headers : {}, body: JSON.stringify({ query: keyword, workspaceId, userId }),
+    }));
+    expect((await query(false)).status).toBe(401);
+    const results = await (await query()).json();
+    expect(results).toEqual({
+      notes: [{ noteId: note.noteId, title: keyword, revision: 1, snippet: expect.any(String) }],
+      todos: [{ todoId: todo.todoId, title: keyword, status: "open", dueAt: null, snippet: expect.any(String) }],
+      failedSources: [],
+    });
+    expect(results.notes[0].snippet.length).toBeLessThan(100);
+    const read = (kind: string, id: string) => readTarget(new Request(
+      `http://localhost/target?userId=${userId}&workspaceId=${workspaceId}`, { headers }),
+      { params: Promise.resolve({ kind, id }) });
+    expect((await read("note", hidden.noteId)).status).toBe(404);
+    expect((await read("todo", other.todoId)).status).toBe(404);
+    expect((await (await read("todo", todo.todoId)).json()).item.description).toBe("确认");
+    const denied = await executeDomainAction(domainActionInput.parse({ ...action(), type: "update_note",
+      noteId: hidden.noteId, expectedRevision: hidden.revision, markdown: "越界" }));
+    expect(denied).toMatchObject({ ok: false, error: "NOTE_NOT_FOUND" });
+    const changed = await executeDomainAction(domainActionInput.parse({ ...action("todo"), type: "update_todo",
+      todoId: todo.todoId, status: "done" }));
+    expect(changed.ok).toBe(true);
+    expect((await (await read("todo", todo.todoId)).json()).item.status).toBe("done");
+  });
 
   it.each(["note", "todo"] as const)("concurrent %s actions create one result and replay the winner", async kind => {
     const outcomes = await Promise.all(Array.from({ length: 8 }, () => executeDomainAction(action(kind))));

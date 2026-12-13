@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { unexpiredApproval } from "@/lib/workos-dsh/approval-window";
 import { projectApprovalReply } from "@/lib/approval-projection";
 import { connectMongo } from "@/lib/database/mongodb";
 import { isWorkosServiceAuthorized, isWorkosUserId } from "@/lib/workos-service-auth";
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ se
   const resolved = reply === "always"
     ? await projectApprovalReply({ sessionId, requestId, reply, decidedBy: userId }, { taskId: run.taskId, runId: run.runId, requesterId: userId, action: "connector" })
     : await ApprovalRequestModel.findOneAndUpdate(
-        { requestId, taskId: run.taskId, runId: run.runId, requesterId: userId, status: "pending" },
+        { requestId, taskId: run.taskId, runId: run.runId, requesterId: userId, status: "pending", ...unexpiredApproval() },
         { $set: { status: reply === "once" ? "approved" : "rejected", decidedBy: userId, decidedAt: new Date(), feedback: feedback ?? null } },
       ).lean();
   if (!resolved) return NextResponse.json({ error: "PERMISSION_REQUEST_NOT_FOUND" }, { status: 404 });

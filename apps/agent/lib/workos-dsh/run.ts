@@ -11,7 +11,7 @@ import { TaskModel } from "@/models/task";
 import { RunModel, type RunRecord } from "@/models/run";
 import { getWorkspace } from "@/lib/workspaces";
 import { workspaceInstructions } from "@/lib/workspace-instructions";
-import { resolveWorkosDomainTools } from "@/lib/workos-domain-tools";
+import { resolveWorkosDomainTools, workosReadTools } from "@/lib/workos-domain-tools";
 import { resolveWorkspaceConnectorTools } from "@/lib/mcp-connector-tools";
 import { resolveMemoryTools } from "@/lib/memory/search-tool";
 import { memoryContextForAttempt } from "@/lib/memory/attempt-context";
@@ -114,8 +114,9 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
         model: ws.defaultModel, steps: ws.steps,
         instructions: [instructions, memory].filter(Boolean).join("\n\n"),
         rules: [{ permission: "*", pattern: "*", action: "ask" }, ...ws.permission, ...session.permission],
+        allowBatch: !repeat,
         tools: repeat
-          ? resolveWorkosDomainTools().filter(tool => tool.id === "workos_read_note")
+          ? workosReadTools
           : [...resolveWorkosDomainTools(), ...resolveMemoryTools(), ...connectors],
         async onReady() {
           const result = await FrameworkSessionModel.updateOne(liveLease(), { $set: { workosDshInitialized: true } });
@@ -133,7 +134,10 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
         newMessages: [{ role: "user", text: prompt }, { role: "assistant", text: transcript.text }],
       });
       await transcript.emit({ type: "session.status", data: { status: "idle" } });
-    } catch {
+    } catch (error) {
+      const reason = error instanceof Error && error.message === "DSH_APPROVAL_TIMEOUT"
+        ? { name: "ApprovalExpired", message: "等待确认已超过 5 分钟，本次修改未执行。已完成的操作会保留。" }
+        : failure;
       takeMemoryAttempt(sessionId);
       await RunModel.updateOne({ ...running, dshPhase: "running" }, { $set: { dshPhase: "finishing" } });
       const current = await RunModel.findOne(running).lean();
@@ -141,11 +145,11 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
         const stopped = current.dshPhase === "stopping";
         if (!stopped) console.warn("WorkOS DSH run interrupted", runId);
         if (began) await finalizeInterruptedRun({ sessionId, log: productEventLog, store: mongoSessionStore }).catch(() => undefined);
-        if (began && !completed) await transcript.finish(stopped ? undefined : failure).catch(() => undefined);
+        if (began && !completed) await transcript.finish(stopped ? undefined : reason).catch(() => undefined);
         if (stopped) {
           await transcript.emit({ type: "session.summary", data: { kind: "aborted", text: "用户停止生成" } });
           await transcript.emit({ type: "session.status", data: { status: "idle" } });
-        } else await transcript.emit({ type: "session.error", data: failure });
+        } else await transcript.emit({ type: "session.error", data: reason });
       }
     } finally {
       clearInterval(watch);

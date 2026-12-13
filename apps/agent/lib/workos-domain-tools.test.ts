@@ -4,7 +4,7 @@ const m = vi.hoisted(() => ({ env: vi.fn(), activeRun: vi.fn() }));
 vi.mock("@/config/env", () => ({ getServerEnvironment: m.env }));
 vi.mock("@/lib/task-run-control", () => ({ activeRunIdForSession: m.activeRun }));
 
-import { resolveWorkosDomainTools, workosCreateNoteTool, workosCreateTodoTool, workosUpdateNoteTool, workosUpdateTodoTool } from "./workos-domain-tools";
+import { workosReadTodoTool, workosSearchTool, batchParameters, resolveWorkosDomainTools, workosCreateNoteTool, workosCreateTodoTool, workosUpdateNoteTool, workosUpdateTodoTool } from "./workos-domain-tools";
 
 const ctx = { sessionId: "ses_1", userId: "507f1f77bcf86cd799439011", workspaceId: "ws_1", toolCallId: "call_1" };
 
@@ -29,9 +29,9 @@ function stubFetch(responses: Array<{ status?: number; body: unknown }>) {
   return { fn, calls };
 }
 
-it("registers the five domain tools with creation free of approval", () => {
+it("registers domain tools with creation free of approval", () => {
   const tools = resolveWorkosDomainTools();
-  expect(tools.map((tool) => tool.id)).toEqual(["workos_create_note", "workos_create_todo", "workos_read_note", "workos_update_note", "workos_update_todo"]);
+  expect(tools.map((tool) => tool.id)).toEqual(["workos_create_note", "workos_create_todo", "workos_search", "workos_read_note", "workos_read_todo", "workos_update_note", "workos_update_todo"]);
   expect(workosCreateNoteTool.permission!({ title: "t", markdown: "" })).toBeNull();
   expect(workosCreateTodoTool.permission!({ title: "t", description: "", dueAt: null })).toBeNull();
 });
@@ -101,4 +101,33 @@ it("refuses writes without a stable tool call identity", async () => {
   const { calls } = stubFetch([{ body: { ok: true } }]);
   await expect(workosCreateTodoTool.execute({ title: "x" }, { ...ctx, toolCallId: undefined } as never)).rejects.toThrow("稳定 toolCallId");
   expect(calls).toHaveLength(0);
+});
+
+it("pins search and todo reads to the session and preserves partial results", async () => {
+  const todo = { todoId: "todo_1", title: "复查", state: "private", status: "open", dueAt: null, description: "复查进度", updatedAt: "2026-12-01T00:00:00Z" };
+  const { calls } = stubFetch([
+    { body: { notes: [], todos: [{ ...todo, snippet: "复查" }], failedSources: ["notes"] } },
+    { body: { item: todo } },
+  ]);
+  expect(workosSearchTool.parameters.safeParse({ query: "复查", userId: "other" }).success).toBe(false);
+  const result = await workosSearchTool.execute({ query: "复查" }, ctx);
+  expect(JSON.parse(String(calls[0].init.body))).toEqual({ userId: ctx.userId, workspaceId: ctx.workspaceId, query: "复查" });
+  expect(result.output).toContain("todo_1");
+  expect(result.output).toContain("笔记搜索失败");
+  expect(result.output).not.toContain("复查进度");
+  const read = await workosReadTodoTool.execute({ todoId: "todo_1" }, ctx);
+  expect(new URL(calls[1].url).searchParams.get("workspaceId")).toEqual("ws_1");
+  expect(read.output).toContain("复查进度");
+  expect(read.output).not.toContain("private");
+});
+
+it("validates every batch item before writing and separates omitted and cleared deadlines", () => {
+  const first = { tool: "workos_create_todo", input: { title: "采购" } };
+  expect(batchParameters.safeParse({ items: [first, { tool: "workos_update_note", input: { noteId: "note_1", markdown: "新内容" } }] }).success).toBe(false);
+  expect(batchParameters.safeParse({ items: [first, { tool: "workos_update_todo", input: { todoId: "todo_1" } }] }).success).toBe(false);
+  expect(batchParameters.safeParse({ items: [first, { tool: "connector", input: {} }] }).success).toBe(false);
+  expect(batchParameters.safeParse({ items: [first, { tool: "workos_create_todo", input: { title: "会议", dueAt: "bad-date" } }] }).success).toBe(false);
+  expect(batchParameters.safeParse({ items: Array(9).fill(first) }).success).toBe(false);
+  const change = { todoId: "todo_1", status: "done" };
+  expect(workosUpdateTodoTool.permission(change)?.patterns).not.toEqual(workosUpdateTodoTool.permission({ ...change, dueAt: null })?.patterns);
 });

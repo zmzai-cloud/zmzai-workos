@@ -1,3 +1,4 @@
+import { agentScope } from "./agent-scope";
 import { searchAgentSessions, type AgentSessionListItem } from "@/lib/agent-client";
 import { NoteModel } from "@/models/note";
 import { TodoModel } from "@/models/todo";
@@ -60,13 +61,15 @@ const toTodoView = (doc: Record<string, unknown>): TodoView => ({
   updatedAt: new Date(doc.updatedAt as Date).toISOString(),
 });
 
-export async function searchWorkspace(userId: string, rawQuery: string, options: { limit?: number } = {}): Promise<SearchResult> {
+export async function searchWorkspace(userId: string, rawQuery: string, options: { limit?: number; agentWorkspaceId?: string } = {}): Promise<SearchResult> {
   const limit = Math.min(Math.max(options.limit ?? 8, 1), 20);
   const query = rawQuery.trim().slice(0, 120);
   const pattern = query ? new RegExp(escapeRegex(query), "i") : null;
 
+  const scope = { userId, ...agentScope(options.agentWorkspaceId) };
+
   async function findNotes() {
-    const filter = pattern ? { userId, $or: [{ title: pattern }, { markdown: pattern }] } : { userId };
+    const filter = pattern ? { ...scope, $or: [{ title: pattern }, { markdown: pattern }] } : scope;
     const docs = await NoteModel.find(filter).sort({ updatedAt: -1 }).limit(limit).lean();
     return docs.map((doc) => {
       const note = toNoteView(doc as Record<string, unknown>);
@@ -76,7 +79,7 @@ export async function searchWorkspace(userId: string, rawQuery: string, options:
   }
 
   async function findTodos() {
-    const filter = pattern ? { userId, $or: [{ title: pattern }, { description: pattern }] } : { userId };
+    const filter = pattern ? { ...scope, $or: [{ title: pattern }, { description: pattern }] } : scope;
     const docs = await TodoModel.find(filter).sort({ updatedAt: -1 }).limit(limit).lean();
     return docs.map((doc) => {
       const todo = toTodoView(doc as Record<string, unknown>);
@@ -86,6 +89,7 @@ export async function searchWorkspace(userId: string, rawQuery: string, options:
   }
 
   async function findConversations() {
+    if (options.agentWorkspaceId !== undefined) return []; // Avoid an Agent → Web → Agent round trip.
     const sessions = await searchAgentSessions(userId, query, limit);
     return sessions.slice(0, limit).map((conversation) => ({ kind: "conversation" as const, conversation }));
   }

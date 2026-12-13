@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 
+import { batchParameters } from "@/lib/workos-domain-tools";
 import { openRelay } from "./relay";
 import { executeTool, type ToolCall } from "./tools";
 import type { Transcript } from "./transcript";
@@ -28,6 +29,11 @@ export async function runWorker(ctx: Parameters<typeof executeTool>[0] & {
     name: tool.id, description: tool.description,
     parameters: z.toJSONSchema(tool.parameters, { io: "input", unrepresentable: "any" }),
   }));
+  if (ctx.allowBatch) tools.push({
+    name: "workos_batch",
+    description: "仅当用户要求多项修改或创建时使用。按顺序处理最多 8 项笔记或待办，每项 input 同对应工具参数。已有内容逐项确认，遇到失败或拒绝即停止，保留已完成项目。按结果报告各项状态，不要整批重试。",
+    parameters: z.toJSONSchema(batchParameters, { io: "input", unrepresentable: "any" }),
+  });
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const relay = await openRelay({ ...ctx, userId, runId });
   const stop = new AbortController();
@@ -56,7 +62,7 @@ export async function runWorker(ctx: Parameters<typeof executeTool>[0] & {
           case "text": await ctx.transcript.delta(frame.text); break;
           case "usage": ctx.transcript.usage(frame.usage); break;
           case "tool": {
-            if (!frame.callId || calls.has(frame.callId)) throw new Error("DSH_INVALID_CALL");
+            if (!frame.callId || frame.callId.startsWith("workos_batch_") || calls.has(frame.callId)) throw new Error("DSH_INVALID_CALL");
             calls.add(frame.callId);
             const result = await executeTool({ ...ctx, signal }, frame);
             child.send({ kind: "result", callId: frame.callId, ...result });

@@ -36,7 +36,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
   const requests: { taskRunId: string; messages: { role: string; content: string }[]; requestId: string }[] = [];
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
-  let mode: "normal" | "stream" | "approval" = "normal";
+  let mode: "normal" | "stream" | "approval" | "batch" = "normal";
   const server = createServer(async (req, res) => {
     let json = "";
     for await (const chunk of req) json += chunk;
@@ -64,8 +64,14 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     send({ role: "assistant", content: "收到" });
     if (mode === "stream") return;
     if (step === 1) await hold;
-    const name = step === 1 ? "workos_update_note" : step === 3 || mode === "approval" ? "workos_update_todo" : "";
-    const args = step === 1 ? { noteId: "note_1", expectedRevision: 1, markdown: "修改" } : { todoId: "todo_1", status: "done" };
+    const batch = mode === "batch";
+    if (batch) mode = "normal";
+    const name = batch ? "workos_batch" : step === 1 ? "workos_update_note" : step === 3 || mode === "approval" ? "workos_update_todo" : "";
+    const args = batch ? { items: [
+      { tool: "workos_update_note", input: { noteId: "note_1", expectedRevision: 2, markdown: "批量修改" } },
+      { tool: "workos_update_todo", input: { todoId: "todo_1", status: "done" } },
+      { tool: "workos_create_todo", input: { title: "拒绝后不执行" } },
+    ] } : step === 1 ? { noteId: "note_1", expectedRevision: 1, markdown: "修改" } : { todoId: "todo_1", status: "done" };
     if (name) send({ tool_calls: [{ index: 0, id: "call_" + step, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
     send({}, name ? "tool_calls" : "stop");
     res.write("data: " + JSON.stringify({ id: "chat", model: "deepseek-v4-flash", object: "chat.completion.chunk",
@@ -101,7 +107,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
       expect((await RunModel.findOne({ runId: id }).lean())?.status).toBe(status);
       expect((await FrameworkSessionModel.findOne({ sessionId: currentSession }).lean())?.leaseOwner).toBeNull();
     }, wait);
-    const decide = async (id: string, answer: string) => {
+    const decide = async (id: string, answer: string, priorActions = answer === "once" ? 0 : 1) => {
       const approval = await vi.waitFor(async () => {
         const row = await ApprovalRequestModel.findOne({ runId: id, status: "pending" }).lean();
         expect(row).toBeTruthy();
@@ -111,7 +117,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
       const submit = (replyValue: string) => reply(request({ reply: replyValue }), { params });
       expect((await reply(request({ userId: "507f1f77bcf86cd799439012", reply: "once" }), { params })).status).toBe(404);
       expect((await submit("always")).status).toBe(404);
-      expect(actions).toHaveLength(answer === "once" ? 0 : 1);
+      expect(actions).toHaveLength(priorActions);
       expect((await submit(answer)).status).toBe(200);
       expect((await submit("once")).status).toBe(404);
     };
@@ -155,7 +161,7 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
     expect(requests.at(-1)?.messages.at(-1)?.content).toContain("继续");
     expect(JSON.stringify(requests.at(-1))).not.toContain("workos_create_note");
     const retryTools = (requests.at(-1) as unknown as { tools: { function: { name: string } }[] }).tools;
-    expect(retryTools.map(t => t.function.name)).toEqual(["workos_read_note"]);
+    expect(retryTools.map(t => t.function.name).sort()).toEqual(["workos_read_note", "workos_read_todo", "workos_search"]);
     const cancel = (runId: string, owner = userId) => stop(request({ userId: owner, sessionId }), { params: Promise.resolve({ runId }) });
     mode = "stream";
     const streaming = await (await repeat(fourth.runId)).json();
@@ -228,13 +234,43 @@ it.runIf(process.env.WORKOS_DSH_INTEGRATION === "1")("runs WorkOS routes against
       expect(spoof.status).toBe(404);
     }
 
+    mode = "approval";
+    const timed = await (await follow()).json();
+    const expired = await vi.waitFor(async () => {
+      const row = await ApprovalRequestModel.findOne({ runId: timed.runId, status: "pending" }).lean();
+      expect(row).toBeTruthy();
+      return row!;
+    }, wait);
+    await ApprovalRequestModel.collection.updateOne({ requestId: expired.requestId }, {
+      $set: { createdAt: new Date(Date.now() - 301_000) },
+    });
+    const expiredParams = Promise.resolve({ sessionId, requestId: expired.requestId });
+    expect((await reply(request({ reply: "once" }), { params: expiredParams })).status).toBe(404);
+    await terminal(timed.runId, "failed");
+    expect(await ApprovalRequestModel.findOne({ runId: timed.runId }).lean()).toMatchObject({ status: "expired" });
+    expect(await RunModel.findOne({ runId: timed.runId }).lean()).toMatchObject({ terminalReason: expect.stringContaining("ApprovalExpired") });
+    expect(actions).toHaveLength(1);
+
+    mode = "batch";
+    const grouped = await (await follow()).json();
+    await decide(grouped.runId, "once", 1);
+    await decide(grouped.runId, "reject", 2);
+    await terminal(grouped.runId, "succeeded");
+    expect(actions).toHaveLength(2);
+    expect(actions[1]).toMatchObject({ runId: grouped.runId, type: "update_note", expectedRevision: 2,
+      callId: expect.stringMatching(/^workos_batch_[a-f0-9]{64}_0$/) });
+    const report = JSON.parse(requests.at(-1)!.messages.at(-1)!.content);
+    expect(report.skipped).toBe(1);
+    expect(report.results[0].output).toContain("已更新");
+    expect(report.results[1].error).toContain("拒绝");
+
     // Missing native state must fail without calling a second engine.
     const count = requests.length;
     vi.stubEnv("WORKOS_DSH_DATA_DIR", join(dir, "empty"));
     const missing = await (await follow()).json();
     await terminal(missing.runId, "failed");
     expect(requests).toHaveLength(count);
-    expect(actions).toHaveLength(1);
+    expect(actions).toHaveLength(2);
   } finally {
     release();
     server.close();

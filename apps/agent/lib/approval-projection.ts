@@ -1,3 +1,4 @@
+import { unexpiredApproval } from "@/lib/workos-dsh/approval-window";
 import { randomUUID } from "node:crypto";
 
 import type { PersistedFrameworkEvent, PermissionRequest, Reply } from "@zmzai/agent-framework";
@@ -62,7 +63,7 @@ export async function projectApprovalReply(input: { sessionId: string; requestId
   }
   const grantId = input.reply === "always" ? `apg_${randomUUID().replaceAll("-", "").slice(0, 20)}` : null;
   const updated = await ApprovalRequestModel.findOneAndUpdate(
-    { ...scope, requestId: input.requestId, status: "pending", ...(grantId ? { grantId: null } : {}) },
+    { ...scope, requestId: input.requestId, status: "pending", ...(scope ? unexpiredApproval() : {}), ...(grantId ? { grantId: null } : {}) },
     { $set: { status: "approved", decidedBy: input.decidedBy ?? request.requesterId, decidedAt: now, feedback: input.feedback?.slice(0, 2_000) ?? null, ...(grantId ? { grantId } : {}) } },
     { new: true },
   ).lean();
