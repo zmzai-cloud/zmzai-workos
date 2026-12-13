@@ -19,3 +19,5 @@ export const settingsLinks = [
   { label: "连接器", href: "/connectors", icon: "link" },
   { label: "开发者", href: "/developers", icon: "key" },
 ] as const;
+
+export const ecosystemUrl = "https://github.com/Ulanxx#ulanxx-生态";

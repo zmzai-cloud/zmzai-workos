@@ -1,5 +1,6 @@
 import { Logo } from "@zmzai/theme";
 import { getCurrentUser } from "@/lib/auth/session";
+import { ecosystemUrl } from "@/components/workspace-nav";
 import { DeskSample } from "@/components/desk-sample";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export default async function HomePage() {
         <DeskSample />
       </section>
       <footer><span>ZMZAI　/　WorkOS</span>
-        <nav aria-label="更多产品"><a href="/tasks">试用任务工作台 →</a><a href="https://relay.zmzai.cloud">Relay ↗</a><a href="https://muzhi.zmzai.cloud">教程课 ↗</a></nav>
+        <nav aria-label="更多产品"><a href="/tasks">试用任务工作台 →</a><a href="https://relay.zmzai.cloud">Relay ↗</a><a href={ecosystemUrl}>Ulanxx 生态 ↗</a></nav>
       </footer>
     </main>
   );

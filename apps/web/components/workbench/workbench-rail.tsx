@@ -1,6 +1,6 @@
 "use client";
 
-import { workLinks, taskLinks, settingsLinks } from "@/components/workspace-nav";
+import { workLinks, taskLinks, settingsLinks, ecosystemUrl } from "@/components/workspace-nav";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -174,7 +174,7 @@ export function WorkbenchRail({ tasks, activeTaskId, onNew, onOpen }: { tasks: R
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => window.open("https://zmzai.cloud", "_blank", "noreferrer")}><Icon name="home" size={13} />主站 zmzai.cloud</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => window.open("https://relay.zmzai.cloud", "_blank", "noreferrer")}><Icon name="message" size={13} />模型服务 relay.zmzai.cloud</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => window.open("https://muzhi.zmzai.cloud", "_blank", "noreferrer")}><Icon name="book" size={13} />课程站 muzhi</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => window.open(ecosystemUrl, "_blank", "noreferrer")}><Icon name="link" size={13} />Ulanxx 生态</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => router.push("/audit")}><Icon name="activity" size={13} />运行记录</DropdownMenuItem>
               <DropdownMenuItem destructive onSelect={() => void logout()}><Icon name="logout" size={13} />退出登录</DropdownMenuItem>
