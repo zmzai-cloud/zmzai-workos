@@ -89,6 +89,10 @@ export async function fetchAgentSummary(userId: string): Promise<AgentSummary> {
   }
 }
 
+// Cold storage initialization can take more than 5s. Leave room within
+// QuickStart's 15s deadline for the Web response. Never retry a submission.
+const submissionTimeoutMs = 12_000;
+
 /** 代表已验证的 workos 用户创建 Agent 任务；任务执行仍只发生在 Agent。 */
 export async function createAgentTask(input: CreateAgentTaskInput): Promise<{ taskId: string; runId: string }> {
   const response = await agentRequest("/api/internal/workos/tasks", {
@@ -98,7 +102,7 @@ export async function createAgentTask(input: CreateAgentTaskInput): Promise<{ ta
       "idempotency-key": input.idempotencyKey,
     },
     body: JSON.stringify({ userId: input.userId, workspaceId: input.workspaceId, goal: input.goal, ...(input.title ? { title: input.title } : {}) }),
-  });
+  }, submissionTimeoutMs);
   const body = await response.json().catch(() => null) as { taskId?: unknown; runId?: unknown } | null;
   if (typeof body?.taskId !== "string" || typeof body.runId !== "string") {
     throw new AgentRequestError(502);
@@ -127,13 +131,13 @@ export class AgentRequestError extends Error {
   constructor(readonly status: number) { super(`Agent request failed (${status})`); }
 }
 
-async function agentRequest(path: string, init: RequestInit = {}): Promise<Response> {
+async function agentRequest(path: string, init: RequestInit = {}, timeoutMs = 5_000): Promise<Response> {
   const env = getServerEnvironment();
   if (!env) throw new AgentRequestError(503);
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   init.signal?.addEventListener("abort", onAbort, { once: true });
-  const timeout = setTimeout(() => controller.abort(), 5_000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(new URL(path, env.AGENT_INTERNAL_URL), {
       ...init,
@@ -179,7 +183,7 @@ export async function createAgentConversation(input: { userId: string; workspace
     method: "POST",
     headers: { "content-type": "application/json", "idempotency-key": input.idempotencyKey },
     body: JSON.stringify({ userId: input.userId, workspaceId: input.workspaceId, goal: input.prompt }),
-  });
+  }, submissionTimeoutMs);
   const body = await response.json() as { sessionId?: unknown; runId?: unknown };
   if (typeof body.sessionId !== "string" || typeof body.runId !== "string") throw new AgentRequestError(502);
   return { sessionId: body.sessionId, runId: body.runId };
@@ -197,7 +201,10 @@ export async function fetchAgentMemoryReceipt(userId: string, sessionId: string)
 
 export async function sendAgentConversationMessage(userId: string, sessionId: string, message: string | { repeatRunId: string }): Promise<{ runId: string; status: string }> {
   const path = `/api/internal/workos/sessions/${encodeURIComponent(sessionId)}/messages`;
-  return (await agentRequest(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, ...(typeof message === "string" ? { prompt: message } : message) }) })).json();
+  return (await agentRequest(path, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ userId, ...(typeof message === "string" ? { prompt: message } : message) }),
+  }, submissionTimeoutMs)).json();
 }
 
 export async function stopAgentConversation(userId: string, sessionId: string, runId: string) {
