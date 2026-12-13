@@ -1,7 +1,5 @@
 # 跨 Workspace 运行审计（2026-08-10 实现）
 
-> 对应规格：`docs/superpowers/specs/2026-08-10-cross-workspace-run-audit-design.md`（已确认，待实现 → 已实现）。
-
 ## 交付内容
 
 - `models/task-run.ts` 新增 `startedAt` / `finishedAt`：获得运行 lease 时写 `startedAt`，进入 succeeded/failed/cancelled 时写 `finishedAt`；waiting_approval 刻意不写 `finishedAt`，详情展示进行中累计时长。新增 `{ userId: 1, createdAt: -1 }` 索引支撑跨 Workspace 审计列表。

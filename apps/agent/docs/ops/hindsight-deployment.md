@@ -1,6 +1,6 @@
 # hindsight 长期记忆部署指南（HK 服务器）
 
-对应 spec：`docs/superpowers/specs/2026-08-28-hindsight-memory-design.md`。
+WorkOS 的记忆读写与恢复规则见[执行服务说明](../../README.md#自动记忆与恢复)。
 
 hindsight（vectorize-io，MIT）提供 Retain/Recall 记忆服务：zmzai-agent 在每次
 run 终态把新增对话沉淀（retain）进 bank，下次 run 开始时按当前 prompt 语义
@@ -13,7 +13,7 @@ hindsight 的 API（:8888）、UI（:9999）、每 bank MCP endpoint 均**无内
 
 - docker 端口**仅绑 loopback**（见下文 docker run 命令）
 - 防火墙/安全组**显式拒绝** 8888/9999 的外网入站（双保险）
-- 管理入口：**记忆中心** https://k.zmzai.cloud（独立应用 zmzai-memory，zmzai 账号登录 + workspace 隔离权限，见下方说明与 spec `2026-08-28-zmzai-memory-design.md`）
+- 管理入口：**记忆中心** https://k.zmzai.cloud（独立应用 zmzai-memory，zmzai 账号登录 + workspace 隔离权限，见下方说明）
 - 原版 UI（:9999）：SSH 隧道兜底（`ssh -L 9999:127.0.0.1:9999 root@149.88.84.189`），不再对外反代
 - UI 直链（裸 9999）永不暴露给终端用户
 
