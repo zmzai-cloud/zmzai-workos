@@ -36,7 +36,7 @@ export function Today({userName,email,date,workspaces,agentOk,home}: Props) {
       <div className="wo-today">
         <div className="wo-day"><LocalGreeting name={userName} initialDate={date} /></div>
         {!home && <p role="alert">暂时无法加载今日内容。<a href="/dashboard">重新加载</a></p>}
-        {home && !agentOk && <p role="status">Agent 暂时不可用，仍可查看笔记和待办。</p>}
+        {home && !agentOk && <p role="status">任务服务暂时不可用，仍可查看笔记和待办。</p>}
         <div className="wo-columns">
           <div>
             <section>
@@ -64,9 +64,9 @@ export function Today({userName,email,date,workspaces,agentOk,home}: Props) {
               <h2>需要确认</h2>
               {home && !home.attention.length && agentOk && <p>当前没有待确认的事项。</p>}
               {home?.attention.map(item => <a className="wo-item wo-review" key={item.id}
-                href={item.href || `https://a.zmzai.cloud/quill/t/${encodeURIComponent(item.id)}`}>
+                href={item.href || `/tasks/t/${encodeURIComponent(item.id)}`}>
                 <strong>{item.title}</strong><p>{item.reason}</p>
-                <small>{item.href ? "前往对话 →" : "在 Agent 中打开 ↗"}</small>
+                <small>{item.href ? "前往对话 →" : "查看任务 →"}</small>
               </a>)}
             </section>
             <section>

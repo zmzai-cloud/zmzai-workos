@@ -5,17 +5,14 @@ import { usePathname } from "next/navigation";
 
 import { AppShell, Button, type AppShellLink, type AppNavSection } from "@zmzai/theme";
 
+import { workLinks, taskLinks, settingsLinks } from "./workspace-nav";
+
 const sections: AppNavSection[] = [
-  { label: "工作", items: [
-    { label: "今日", href: "/dashboard", icon: "gauge" },
-    { label: "对话", href: "/conversations", icon: "message" },
-    { label: "笔记", href: "/notes", icon: "book" },
-    { label: "待办", href: "/todos", icon: "check-circle" },
-    { label: "搜索", href: "/search", icon: "search" },
-  ] },
+  { label: "工作", items: [...workLinks] },
+  { label: "执行", items: [...taskLinks] },
   { label: "服务", items: [
+    ...settingsLinks,
     { label: "记忆中心", href: "https://memory.zmzai.cloud", icon: "sparkle" },
-    { label: "Agent", href: "https://agent.zmzai.cloud", icon: "trend-up" },
   ] },
 ];
 
@@ -35,7 +32,7 @@ export function WorkosShell({
   const pathname = usePathname() ?? "/dashboard";
   return (
     <div className={"wo-shell " + (/^\/conversations\/[^/]+$/.test(pathname) ? "conversation-shell" : /^\/notes(?:\/|$)/.test(pathname) ? "notes-shell" : "")}><AppShell
-      brand={{ label: "WorkOS", href: "/" }}
+      brand={{ label: "WorkOS", href: "/dashboard" }}
       headerExtras={<Link href="/search" className="wo-find">搜索工作空间</Link>}
       sections={sections}
       pathname={pathname}

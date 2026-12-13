@@ -2,14 +2,14 @@
 
 `workos.zmzai.cloud` 是 ZMZ AI 的个人工作台（个人 AI 工作空间产品）。
 
-- 公开首页：价值主张 + 产品矩阵入口 + 登录 CTA；
+- `/tasks` 任务、附件与研究，`/projects` 项目，`/artifacts` 成果，`/automations` 自动化；
 - `/dashboard` 今日首页：快速开始对话、需要确认的动作、下一步（今天/逾期/未排期待办）、最近成果、继续上次；
 - `/conversations` 对话列表与新建；对话页支持流式回复、运行状态、审批卡、AI 保存的笔记/待办成果卡、右侧（移动端全屏）笔记编辑；
 - `/notes` 笔记列表 + Markdown 编辑器（自动保存、revision 乐观并发、冲突对比、来源对话、「在对话中继续」）；
 - `/todos` 待办（今天/即将到期/全部/已完成筛选，手动与 AI 创建，来源对话）；
 - `/search` 全局搜索（笔记/待办/对话）+ 数据导出与恢复；
 - 登录态复用 auth.zmzai.cloud SSO（`muzhi_session` cookie，同库同 `AUTH_SECRET`）；
-- 会话/运行/审批/记忆由 zmzai-agent 材威持有，WorkOS 经内部 API 读写；笔记与待办为 WorkOS 权威数据（`ZmzaiWorkosNote` / `ZmzaiWorkosTodo` / `ZmzaiWorkosAction` 台账）。
+- 会话/运行/审批/记忆由 同仓的 apps/agent 持有，WorkOS 经内部 API 读写；笔记与待办为 WorkOS 权威数据（`ZmzaiWorkosNote` / `ZmzaiWorkosTodo` / `ZmzaiWorkosAction` 台账）。
 
 ## AI 领域动作（Agent → WorkOS）
 
@@ -50,7 +50,7 @@ WORKOS_SERVICE_SECRET_CURRENT="local-workos-service-secret-0123456789abcdef" \
 AGENT_INTERNAL_URL="http://127.0.0.1:3011" \
 corepack pnpm exec next dev -p 3014
 
-# 2. Agent（3011，zmzai-agent 仓）
+# 2. Agent（3011，apps/agent 目录）
 MONGODB_URI="mongodb://127.0.0.1:27017/zmzai_local?replicaSet=rs0" \
 AUTH_SECRET="local-dev-secret-0123456789abcdef0123456789" \
 RELAY_AGENT_URL="https://relay.zmzai.cloud" \

@@ -332,6 +332,7 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
             {initial.workspaceName ? <p className="mt-1 font-mono text-[11px] text-ink-3">{initial.workspaceName}</p> : null}
           </div>
           <div className="flex shrink-0 items-center gap-3">
+            <Link className="text-sm underline underline-offset-4" href={`/tasks/s/${encodeURIComponent(sessionId)}`}>任务视图</Link>
             <CloudMascot state={mascotState} size={56} />
             <Badge variant={runActive ? "live" : runFailed ? "danger" : "outline"} size="sm" aria-live="polite">
               {runLabels[badgeStatus] ?? "等待回复"}
@@ -348,7 +349,7 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
           <ol className="space-y-5" aria-label="对话消息">
             {displayedMessages.map((message) => (
               <li key={message.id} className={`max-w-[72ch] break-words text-sm leading-7 ${message.role === "user" ? "ml-auto whitespace-pre-wrap border border-line bg-surface px-4 py-3 text-ink" : "text-ink"}`}>
-                <span className="mb-1 block text-xs font-medium text-ink-3">{message.role === "user" ? "你" : "Agent"}</span>
+                <span className="mb-1 block text-xs font-medium text-ink-3">{message.role === "user" ? "你" : "WorkOS"}</span>
                 {message.role === "user"
                   ? message.parts.filter((part): part is { type: "text"; text: string } => part.type === "text").map((part) => part.text).join("")
                   : <AssistantParts parts={message.parts} idle={!runActive} />}

@@ -1,0 +1,12 @@
+{
+  "name": "zmzai-workos-monorepo",
+  "private": true,
+  "scripts": {
+    "bootstrap": "pnpm -C apps/web install --frozen-lockfile && pnpm -C apps/agent install --frozen-lockfile",
+    "dev:web": "pnpm -C apps/web dev -p 3014",
+    "dev:agent": "pnpm -C apps/agent dev -p 3011",
+    "typecheck": "pnpm -C apps/web typecheck && pnpm -C apps/agent typecheck",
+    "test": "pnpm -C apps/web test && pnpm -C apps/agent test",
+    "build": "pnpm -C apps/web build && pnpm -C apps/agent build"
+  }
+}

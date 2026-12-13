@@ -23,7 +23,7 @@ export function NotePageClient({ note, workspaces }: { note: NoteView; workspace
     if (starting || !ready) return;
     const workspaceId = savedNote.workspaceId ?? workspaces[0]?.workspaceId;
     if (!workspaceId) {
-      setError("没有可用的工作空间，请先在 Agent 中创建。");
+      setError("暂时无法加载工作空间，请稍后重试。");
       return;
     }
     setStarting(true);

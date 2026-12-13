@@ -1,0 +1,312 @@
+/* Workspace Agent control plane. Configuration is intentionally outside the
+   transcript: it publishes immutable versions consumed by future sessions. */
+@layer components {
+  .agent-workbench { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--color-paper); }
+  .agent-brand { display: inline-flex; align-items: center; gap: 0.7rem; font-family: var(--font-mono); font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.08em; }
+  /* 视口内布局：页面本身不滚动，三栏各自内部滚动 */
+  .agent-config-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 15rem minmax(34rem, 1fr) 17rem; overflow: hidden; }
+  .agent-config-sidebar, .agent-config-meta { min-height: 0; overflow-y: auto; background: var(--color-surface); padding: 1rem; }
+  .agent-config-sidebar { border-right: 1px solid var(--color-line); }
+  .agent-config-meta { border-left: 1px solid var(--color-line); }
+  .agent-config-list { display: grid; gap: 0.25rem; margin-top: 0.65rem; }
+  .agent-config-item { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); align-items: center; gap: 0.55rem; width: 100%; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--color-ink); padding: 0.55rem 0.55rem; text-align: left; cursor: pointer; transition: all 0.15s var(--ease-out); }
+  .agent-config-item:hover, .agent-config-item.active { border-color: var(--color-line); background: var(--color-surface); }
+  .agent-config-item.active { box-shadow: inset 2px 0 var(--color-ink); }
+  .agent-config-item-mark { display: grid; place-items: center; }
+  .agent-config-item > span:last-child { display: grid; gap: 0.12rem; min-width: 0; }
+  .agent-config-item strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
+  .agent-config-item small, .agent-config-note, .agent-version-panel small, .agent-capability-row small, .agent-version-history small { color: var(--color-muted); font-family: var(--font-mono); font-size: 0.6rem; line-height: 1.45; }
+  .agent-config-note { margin: 1rem 0.35rem; padding-top: 0.85rem; border-top: 1px solid var(--color-line); }
+  .agent-config-editor { min-width: 0; min-height: 0; overflow-y: auto; padding: 1.5rem clamp(1.25rem, 4vw, 4rem) 2.5rem; }
+  .agent-config-titlebar { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--color-line); }
+  .agent-config-titlebar h1 { margin: 0.25rem 0 0; font-size: 1.6rem; line-height: 1.2; letter-spacing: 0; }
+  .agent-config-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.45rem; }
+  .agent-form { display: grid; gap: 1.05rem; max-width: 52rem; padding-top: 1.5rem; }
+  .agent-form label { display: grid; gap: 0.4rem; }
+  .agent-form label > span { color: var(--color-muted); font-family: var(--font-mono); font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; }
+  .agent-form input, .agent-form select, .agent-form textarea { width: 100%; border: 1px solid var(--color-line); background: var(--color-surface); color: var(--color-ink); padding: 0.6rem 0.7rem; font: inherit; border-radius: var(--radius-sm); }
+  .agent-form select { font-family: var(--font-mono); font-size: 0.75rem; }
+  .agent-form-row { display: grid; grid-template-columns: minmax(0, 1fr) 12rem 8rem; gap: 1rem; }
+  .agent-approval-hint { margin: -0.4rem 0 0; color: var(--color-muted); font-size: 0.72rem; line-height: 1.5; }
+  .agent-prompt-label { margin-top: 0.5rem; }
+  .agent-prompt-label textarea { min-height: 32rem; resize: vertical; background: var(--color-ink); color: var(--color-paper); font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.75; }
+  .agent-version-panel, .agent-capability-panel, .agent-version-history { display: grid; gap: 0.45rem; padding: 0 0 1.1rem; margin-bottom: 1.1rem; border-bottom: 1px solid var(--color-line); }
+  .agent-version-panel strong { color: var(--color-accent-strong); font-family: var(--font-mono); font-size: 1.4rem; }
+  .agent-capability-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: baseline; padding: 0.35rem 0; border-bottom: 1px dotted var(--color-line); font-size: 0.78rem; }
+  .agent-capability-row b { color: var(--color-accent-strong); font-family: var(--font-mono); font-size: 0.7rem; }
+  .agent-capability-row small { grid-column: 1 / -1; }
+  .agent-capability-row.muted { color: var(--color-muted); }
+  .agent-version-history > div { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.18rem 0; }
+  .agent-version-history strong { font-family: var(--font-mono); font-size: 0.7rem; }
+  .agent-back-button { display: inline-flex; align-items: center; gap: 0.4rem; border: 0; background: transparent; color: var(--color-accent-strong); padding: 0; font-family: var(--font-mono); font-size: 0.6875rem; cursor: pointer; }
+  .agent-back-button svg { transform: rotate(90deg); }
+  .agent-skill-drawer { display: grid; gap: 1rem; border-top: 1px solid var(--color-line); padding: 1.5rem max(1.25rem, calc((100% - 52rem) / 2)); background: var(--color-surface); }
+  .agent-skill-drawer-head { display: flex; align-items: end; justify-content: space-between; gap: 1rem; }
+  .agent-skill-drawer-head h2 { margin: 0.25rem 0 0; font-size: 1.15rem; letter-spacing: 0; }
+  .agent-skill-drawer-head > span { color: var(--color-muted); font-family: var(--font-mono); font-size: 0.65rem; }
+  .agent-skill-import { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(10rem, 1fr) auto; gap: 0.5rem; }
+  .agent-skill-import input, .agent-connector-import input, .agent-connector-import select { min-width: 0; border: 1px solid var(--color-line); background: var(--color-paper); color: var(--color-ink); padding: 0.5rem 0.6rem; font-family: var(--font-mono); font-size: 0.7rem; }
+  .agent-connector-import { display: grid; grid-template-columns: minmax(8rem, 0.7fr) minmax(9rem, 0.8fr) minmax(14rem, 1.4fr) minmax(12rem, 1fr) auto; gap: 0.5rem; }
+  .agent-skill-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.5rem; }
+  .agent-skill-item { display: grid; grid-template-columns: 1rem minmax(0, 1fr); gap: 0.55rem; border: 1px solid var(--color-line); border-radius: var(--radius); background: var(--color-bg); padding: 0.65rem; cursor: pointer; transition: all 0.15s var(--ease-out); }
+  .agent-skill-item.selected { border-color: var(--color-ink); box-shadow: inset 2px 0 var(--color-ink); }
+  .agent-skill-item:hover { border-color: var(--color-line-strong); box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+  .agent-skill-item input { margin: 0.18rem 0 0; accent-color: var(--color-accent); }
+  .agent-skill-item span { display: grid; gap: 0.2rem; min-width: 0; }
+  .agent-skill-item strong { font-size: 0.8rem; }
+  .agent-skill-item small, .agent-skill-item em { overflow: hidden; color: var(--color-muted); font-family: var(--font-mono); font-size: 0.6rem; font-style: normal; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 64rem) { .agent-config-grid { grid-template-columns: 13rem minmax(0, 1fr); } .agent-config-meta { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; border-top: 1px solid var(--color-line); border-left: 0; } .agent-version-panel, .agent-capability-panel, .agent-version-history { margin: 0; border-bottom: 0; } .agent-connector-import { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 46rem) { .agent-config-grid { grid-template-columns: 1fr; overflow: auto; } .agent-config-sidebar, .agent-config-editor, .agent-config-meta { overflow: visible; } .agent-config-sidebar { border-right: 0; border-bottom: 1px solid var(--color-line); } .agent-config-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } .agent-config-editor { padding: 1rem; } .agent-config-titlebar { display: grid; } .agent-config-actions { justify-content: flex-start; } .agent-form-row, .agent-config-meta, .agent-skill-import, .agent-connector-import { grid-template-columns: 1fr; } }
+}@media (max-width: 960px) {
+  .workbench-grid { grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr); height: auto; overflow: visible; }
+  .canvas-pane { display: block; grid-column: 1 / -1; border-top: 1px solid var(--color-line); border-left: 0; overflow: visible; max-height: 40dvh; }
+  .audit-grid { grid-template-columns: minmax(18rem, 1fr) minmax(0, 1fr); }
+}@media (max-width: 680px) {
+  .workbench-header { padding: 0 0.8rem; }
+  .header-domain, .workbench-status { font-size: 0.56rem; }
+  /* 旧 workbench 窄屏隐藏导航；fw-workbench 保留（改为可横向滚动，见下） */
+  .workbench:not(.fw-workbench) .workbench-nav { display: none; }
+  .fw-workbench .workbench-nav { display: flex; gap: 0.5rem; overflow-x: auto; white-space: nowrap; }
+  .fw-workbench .workbench-status { gap: 0.35rem; }
+  .fw-workbench .fw-user { max-width: 6rem; }
+  .workbench-grid { display: block; height: auto; overflow: visible; }
+  .workspace-pane { overflow: visible; }
+  .workspace-pane { border-right: 0; border-bottom: 1px solid var(--color-line); padding: 0.75rem; }
+  .workspace-list { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 0.75rem; }
+  .file-tree, .revision-list { display: none; }
+  .conversation-pane { min-height: calc(100dvh - 13rem); padding: 0.85rem; }
+  .canvas-pane { min-height: 0; padding: 0.85rem; }
+  .conversation-scroll { padding: 1rem 0.25rem; }
+  .agent-intro { margin-top: 3rem; }
+  .composer-actions span { display: none; }
+  .prompt-composer select { max-width: 11rem; }
+  .audit-header { padding: 0 0.8rem; }
+  .audit-header-nav { gap: 0.8rem; }
+  /* 窄屏单列：整页滚动恢复（视口内布局会裁剪单列内容） */
+  .audit-page { height: auto; min-height: 100dvh; overflow-y: auto; }
+  .audit-grid { display: block; }
+  .audit-list-pane { border-right: 0; border-bottom: 1px solid var(--color-line); }
+  .audit-detail-pane { max-height: none; overflow-y: visible; }
+}
+
+/* ---- M0: Codex 级会话体验（多轮线程 / Markdown / Diff / Composer） ---- */
+@layer components {
+  .run-turn { display: grid; gap: 0.4rem; }
+  .turn-divider { display: flex; align-items: center; gap: 0.75rem; margin: 1.5rem 0 0.75rem; padding-top: 0.85rem; border-top: 1px solid var(--color-line); font-family: var(--font-mono); font-size: 0.625rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--color-muted); }
+  .turn-divider span:first-child { color: var(--color-accent); }
+  .run-timer { font-variant-numeric: tabular-nums; color: var(--color-muted); }
+  .resumed-note { border-color: var(--color-accent); color: var(--color-accent-strong); }
+  .retry-button { margin-left: 0.75rem; border: 0; border-bottom: 1px solid currentColor; background: transparent; color: var(--color-accent-strong); font: inherit; padding: 0; cursor: pointer; }
+  .retry-button:hover { color: var(--color-accent); }
+  .jump-to-latest { position: sticky; bottom: 1rem; float: right; display: inline-flex; align-items: center; gap: 0.35rem; margin-right: 0.25rem; z-index: 5; border: 1px solid var(--color-line); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-ink); padding: 0.35rem 0.8rem; font-family: var(--font-sans); font-size: 0.6875rem; font-weight: 500; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.08); transition: all 0.15s var(--ease-out); }
+  .jump-to-latest:hover { border-color: var(--color-accent); }
+  .composer-continuation { margin-left: 0.5rem; font-style: normal; color: var(--color-accent-strong); }
+  .run-history-item.in-session { border-color: var(--color-line); background: var(--color-paper); }
+
+  .starter-prompts { display: grid; gap: 0.5rem; margin-top: 1.75rem; }
+  .starter-prompts button { display: flex; gap: 0.75rem; align-items: flex-start; width: 100%; border: 1px solid var(--color-line); background: var(--color-surface); color: var(--color-ink); padding: 0.65rem 0.75rem; text-align: left; font: inherit; font-size: 0.875rem; cursor: pointer; }
+  .starter-prompts button:hover { border-color: var(--color-accent); }
+  .starter-prompts button span { flex: 0 0 auto; margin-top: 0.15rem; color: var(--color-accent); font-family: var(--font-mono); font-size: 0.5625rem; letter-spacing: 0.07em; }
+
+  /* Tool cards: status indicator + expandable result. */
+
+  /* Markdown rendering of Agent replies. */
+
+  /* highlight.js warm theme on ink background. */
+
+  /* Codex 风格统一差异视图。 */
+
+  .exec-output { font-variant-numeric: tabular-nums; }
+}
+
+/* ---- M3: 执行提案画布（沙箱 exec） ---- */
+@layer components {
+  .exec-proposal-meta { display: grid; gap: 0.6rem; margin: 0.4rem 0 0.85rem; }
+  .exec-proposal-meta div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.5rem; padding-bottom: 0.45rem; border-bottom: 1px solid var(--color-line); }
+  .exec-proposal-meta dt { font-family: var(--font-mono); font-size: 0.625rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--color-muted); }
+  .exec-proposal-meta dd { margin: 0; font-size: 0.8125rem; overflow-wrap: anywhere; }
+  .mono { font-family: var(--font-mono); font-size: 0.71875rem; }
+  .exec-snapshot-files { margin: 0 0 0.85rem; }
+  .exec-snapshot-files summary { cursor: pointer; font-family: var(--font-mono); font-size: 0.625rem; letter-spacing: 0.07em; color: var(--color-accent-strong); }
+  .exec-snapshot-files ol { display: grid; gap: 0.2rem; margin: 0.5rem 0 0; padding-left: 1.1rem; color: var(--color-muted); font-size: 0.6875rem; max-height: 10rem; overflow: auto; }
+}
+
+/* ---- 产物面板（binary_file）---- */
+@layer components {
+}
+
+/* ---- Framework 工作台（FW 协议页 /fw）---- */
+@layer components {
+  /* 首页态（Manus 式居中入口）：无任务时隐藏三栏 */
+  /* 顶部对齐而非垂直居中：内容超高时居中布局会把顶部标题推出视口
+     （flex 居中 + overflow 时上下都溢出、滚动不到顶部）；改 flex-start +
+     顶部留白，内容长时从头显示、可滚动。 */
+  .fw-home { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1.75rem; padding: 6vh 2rem 6vh; overflow-y: auto; }
+  .fw-home-hero { text-align: center; max-width: 40rem; }
+  .fw-home-hero h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.2; margin: 0 0 1.5rem; }
+  /* 标题光影：从左到右扫过的印章红高光（background-clip:text 方案） */
+  @supports (background-clip: text) or (-webkit-background-clip: text) {
+    .fw-home-hero h1 {
+      background: linear-gradient(110deg, var(--color-ink) 38%, var(--color-accent) 46%, var(--color-ink) 54%);
+      background-size: 220% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: fw-title-shimmer 5s linear infinite;
+    }
+  }
+  @keyframes fw-title-shimmer {
+    to { background-position: -220% 0; }
+  }
+  .fw-home-composer { width: 100%; max-width: 42rem; display: grid; gap: 0.6rem; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); padding: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .fw-home-recent { width: 100%; max-width: 42rem; }
+  .fw-home-recent .eyebrow { display: block; margin-bottom: 0.75rem; }
+  .fw-task-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.6rem; }
+  .fw-task-card { display: grid; gap: 0.2rem; border: 1px solid var(--color-line); border-radius: var(--radius); background: var(--color-bg); padding: 0.75rem; text-align: left; cursor: pointer; transition: all 0.15s var(--ease-out); }
+  .fw-task-card:hover { border-color: var(--color-line-strong); box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+  .fw-task-card strong { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fw-task-card small { color: var(--color-muted); font-family: var(--font-mono); font-size: 0.625rem; }
+
+  /* 三栏改两栏：sidebar + main（main 内是 conversation/canvas 的 PanelGroup 拖动分栏） */
+  /* 双栏工作台：无侧栏，main 全宽（内是 conversation/canvas 的 PanelGroup 拖动分栏） */
+  .fw-grid { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 auto; height: auto; min-height: 0; overflow: hidden; }
+  .fw-main { display: flex; min-width: 0; min-height: 0; }
+  .fw-panel { min-width: 0; min-height: 0; }
+  .fw-resizer { position: relative; width: 0.45rem; flex-shrink: 0; cursor: col-resize; background: transparent; transition: background 0.15s var(--ease-out); }
+  .fw-resizer::after { content: ""; position: absolute; inset: 0.75rem 0.125rem; border-radius: 999px; background: var(--color-line); opacity: 0.6; transition: background 0.15s var(--ease-out), opacity 0.15s var(--ease-out); }
+  .fw-resizer:hover, .fw-resizer[data-resize-handle-active] { background: color-mix(in oklab, var(--color-accent) 8%, transparent); }
+  .fw-resizer:hover::after, .fw-resizer[data-resize-handle-active]::after { background: var(--color-accent); opacity: 0.9; }
+  /* 窄屏垂直分栏（≤48rem，见 framework-workbench useIsNarrow）：分割条转横向 */
+  .fw-resizer[data-panel-group-direction="vertical"] { width: auto; height: 0.45rem; cursor: row-resize; }
+  .fw-resizer[data-panel-group-direction="vertical"]::after { inset: 0.125rem 0.75rem; }
+  .fw-canvas { background: color-mix(in oklab, var(--color-surface) 92%, var(--color-paper)); overflow: hidden; }
+  /* 侧栏任务列表超长必须可滚（原先 hidden 直接裁掉看不到底部的会话） */
+  /* 收起/展开按钮：仅窄屏显示（见 48rem 断点），桌面常驻隐藏 */
+  /* 标题栏左侧多了 toggle 按钮：改为左对齐 + 新建按钮仍靠右 */
+  /* height:100% 撑满 Panel——旧三栏 grid 下靠 grid item stretch 天然等高，
+     移入 Panel 后是普通子块，高度跟随内容把文档撑出垂直滚动条 */
+  .fw-canvas { height: 100%; padding: 1rem; display: flex; flex-direction: column; min-height: 0; }
+  /* 产物/改动列表可滚 + 撑满画布：flex 子项需 min-height:0 允许收缩，
+     否则内容把 .fw-canvas 撑爆被外壳 hidden 裁掉（预览 + 多卡片时滚不动） */
+  .fw-canvas-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 0.6rem; margin-top: 0.75rem; overflow-y: auto; min-height: 0; }
+
+  .fw-conversation { display: flex; height: 100%; min-height: 0; flex-direction: column; padding: 1rem 1.25rem; }
+
+  .fw-assistant-turn { display: grid; gap: 0.5rem; margin-bottom: 1rem; }
+
+  /* Cloudflare Workshop-style transcript: one role row owns all parts of a turn. */
+  /* G1 工具折叠摘要：默认收起为「运行了 N 个工具」，点开看详情 */
+  .fw-execution-tree { position: relative; display: grid; gap: 0; margin: 0.05rem 0 0.15rem; padding: 0.1rem 0 0.1rem 1.15rem; }
+  .fw-execution-tree::before { position: absolute; top: 0; bottom: 0.2rem; left: 0.34rem; width: 1px; background: var(--color-line); content: ""; }
+  .fw-execution-tree > .zmz-message-content { margin-bottom: 0.35rem; }
+  .run-unknown-note { margin: 0.45rem 0 0.25rem; padding: 0.55rem 0.7rem; border-left: 2px solid var(--color-warning); background: color-mix(in oklab, var(--color-warning) 12%, var(--color-paper)); color: var(--color-ink); font-size: 0.75rem; line-height: 1.5; }
+
+  /* Execution tree: each tool is a branch, not a standalone card. */
+
+  /* 思考过程（可折叠） */
+  .fw-chevron { transition: transform var(--animate-dur-fast) var(--ease-out); }
+  .fw-chevron.open { transform: rotate(180deg); }
+
+  /* 内联审批卡 */
+  .fw-feedback-input { flex: 1; min-width: 8rem; border: 1px solid var(--color-line); background: var(--color-surface); padding: 0.4rem 0.6rem; font-size: 0.8125rem; font-family: var(--font-sans); color: var(--color-ink); border-radius: var(--radius-sm); }
+
+  /* Task Plan: a compact execution rail, distinct from ordinary content cards. */
+  @keyframes fw-pulse { 50% { opacity: 0.25; } }
+
+  /* 产物卡 */
+  .fw-artifact-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.6rem; align-items: center; text-align: left; border: 1px solid var(--color-line); border-radius: var(--radius); background: var(--color-bg); padding: 0.6rem 0.75rem; cursor: pointer; font: inherit; color: inherit; transition: all 0.15s var(--ease-out); }
+  .fw-artifact-card:hover { border-color: var(--color-line-strong); box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+  /* 显式 grid 定位：name/meta 固定在左列（1fr），actions 固定右列跨两行。
+     自动放置曾把超长 MIME 文本（无空格、无断行）排进右列 auto 轨道，
+     撑爆布局把名字列压成 0 → 文件名竖排逐字折行。 */
+  .fw-artifact-name { grid-column: 1; grid-row: 1; font-family: var(--font-mono); font-size: 0.75rem; overflow-wrap: anywhere; }
+  .fw-artifact-meta { grid-column: 1; grid-row: 2; font-size: 0.6875rem; color: var(--color-muted); overflow-wrap: anywhere; }
+  .fw-artifact-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: 0.5rem; }
+  .fw-artifact-preview-hint { font-family: var(--font-mono); font-size: 0.625rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--color-accent-strong); }
+  .fw-artifact-download { display: inline-flex; color: var(--color-muted); }
+  .fw-artifact-download:hover { color: var(--color-accent); }
+
+  /* 预览 iframe */
+  .fw-preview-wrap { display: flex; flex-direction: column; border: 1px solid var(--color-line); border-radius: var(--radius); overflow: hidden; background: var(--color-surface); }
+  .fw-preview-head { display: flex; justify-content: space-between; align-items: center; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--color-line); font-family: var(--font-mono); font-size: 0.6875rem; }
+  .fw-preview-frame { width: 100%; height: 22rem; border: 0; background: white; }
+
+  /* 改动卡 */
+  .fw-edit-card { border: 1px solid var(--color-line); border-radius: var(--radius); background: var(--color-surface); overflow: hidden; }
+  .fw-edit-head { display: flex; align-items: center; gap: 0.5rem; width: 100%; text-align: left; background: none; border: 0; cursor: pointer; padding: 0.55rem 0.75rem; font: inherit; color: inherit; }
+  .fw-edit-path { font-family: var(--font-mono); font-size: 0.75rem; flex: 1; overflow-wrap: anywhere; }
+  .fw-edit-head small { color: var(--color-muted); font-family: var(--font-mono); font-size: 0.625rem; }
+}
+
+/* 断点：canvas 已进 PanelGroup（不再是 fw-grid 直接子元素），旧的
+   grid-column/grid-row 换行规则失效，仅保留 sidebar 宽度/堆叠调整。 */
+@media (max-width: 72rem) {
+  .fw-grid { grid-template-columns: minmax(0, 1fr); }
+}@media (max-width: 48rem) {
+  .fw-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+  /* 窄屏 sidebar 可收起：标题栏常驻，收起时只露标题 */
+}
+
+/* ---- P1 交互修复：返回导航 + 用户展示 ---- */
+@layer components {
+  .fw-back-link {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    color: var(--color-accent-strong);
+    margin-right: 0.25rem;
+  }
+  .fw-back-link:hover { text-decoration: underline; }
+  .fw-user {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--color-ink);
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ---- P1 配置页：能力区折叠 + 开发中徽标 ---- */
+@layer components {
+  .agent-skill-drawer > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .agent-skill-drawer > summary::-webkit-details-marker { display: none; }
+  .agent-skill-drawer > summary::before {
+    content: "▸";
+    font-size: 0.75rem;
+    color: var(--color-muted);
+    transition: transform var(--animate-dur-fast) var(--ease-out);
+  }
+  .agent-skill-drawer[open] > summary::before { transform: rotate(90deg); }
+  .agent-skill-drawer > summary .eyebrow { margin-left: 0.25rem; }
+  .agent-wip-badge {
+    display: inline-block;
+    font-style: normal;
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-pill);
+    padding: 0.05rem 0.45rem;
+    margin-left: 0.4rem;    vertical-align: middle;
+  }
+  /* 配置页保存/发布成功反馈 */
+  .agent-saved-hint {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--color-accent-strong);
+    align-self: center;
+    white-space: nowrap;
+    animation: fade-in var(--animate-dur-fast) var(--ease-out);
+  }
+}

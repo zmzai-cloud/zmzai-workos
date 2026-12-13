@@ -111,3 +111,7 @@
   .wo-columns > div:first-child > section:last-child { order: 2; }
   .wo-today { padding-inline: 0; }
 }
+.wo-modes { display:inline-flex; gap:3px; padding:3px; margin-bottom:8px; border-radius:10px; background:#f0f5f1; }
+.wo-modes button { padding:5px 13px; font-size:14px; border-radius:8px; color:var(--faded); }
+.wo-modes button[aria-pressed=true] { background:#fff; color:var(--forest); font-weight:600; box-shadow:0 1px 4px #16382a18; }
+.wo-modes button:disabled { opacity:.55; }

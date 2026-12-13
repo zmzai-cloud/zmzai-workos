@@ -1,4 +1,4 @@
-name: checks
+name: web checks
 on:
   pull_request:
     branches: [main]
@@ -7,6 +7,9 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
       - name: Strip packageManager auto-pin
@@ -18,6 +21,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         env:
           PNPM_MINIMUM_RELEASE_AGE: "0"

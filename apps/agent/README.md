@@ -1,8 +1,6 @@
-# Agent · zmzai.cloud
+# WorkOS 执行服务
 
-`a.zmzai.cloud` 是 ZMZ AI 的 Agent 编排与审计工作台。
-
-它不只是一个聊天界面。这个仓库负责把用户任务拆成可追踪的运行记录，把工具调用变成可审批、可恢复、可审计的事件流，并在需要执行代码时把请求交给 Sandbox。
+任务、会话、审批和工具调用在这里运行。产品前端在 [apps/web](../web)，部署与本地启动见[根目录](../../README.md)。
 
 ## 职责
 
@@ -24,8 +22,8 @@
 | 路径 | 说明 |
 | --- | --- |
 | `app/` | Next.js 页面与服务端路由 |
-| `components/agent-workbench.tsx` | Agent 工作台主界面 |
-| `lib/agent-runtime.ts` | Agent 运行时入口 |
+| `../web/framework/client/task-workbench.tsx` | Agent 工作台主界面 |
+| `framework/server/context.ts` | Agent 运行时入口 |
 | `lib/*-tool-broker.ts` | 不同工具类型的执行与授权边界 |
 | `lib/relay-agent-stream.ts` | Relay 模型流处理 |
 | `lib/sandbox-*.ts` | Sandbox 内部 Runner 调用与快照 |

@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "@zmzai/theme/tokens";
 @import "@zmzai/theme/fonts";
+@source "../framework/client/**/*.{ts,tsx}";
 @source "../node_modules/@zmzai/theme/src/**/*.{ts,tsx}";
 
 /* zmzai cloud 牧之 — tokens 统一来自 @zmzai/theme（v0.8.1 墨骨：
