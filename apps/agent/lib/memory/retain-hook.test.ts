@@ -55,6 +55,7 @@ describe("createMemoryRetainHook", () => {
     await createMemoryRetainHook().onRunEnd!(baseInput);
     await vi.waitFor(() => expect(mocks.retainWithOutcome).toHaveBeenCalledTimes(1));
     const call = mocks.retainWithOutcome.mock.calls[0]![0] as { bankId: string; content: string; context: string };
+    expect(call).toMatchObject({ metadata: { source: "workos", session_id: "ses_x", run_id: "run_1" } });
     expect(call.bankId).toBe("ws_1");
     expect(call.content).toBe("user: 帮我部署\nassistant: 部署完成");
     expect(JSON.parse(call.context)).toEqual({ sessionId: "ses_x", runId: "run_1" });

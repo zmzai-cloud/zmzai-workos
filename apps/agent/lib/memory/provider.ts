@@ -15,7 +15,7 @@ import { HindsightClient } from "@vectorize-io/hindsight-client";
 
 export type MemoryRecallInput = { bankId: string; query: string; maxFacts?: number; timeoutMs?: number };
 export type MemoryRecallHit = { memoryId?: string; text: string; score?: number };
-export type MemoryRetainInput = { bankId: string; content: string; context: string };
+export type MemoryRetainInput = { bankId: string; content: string; context: string; metadata?: Record<string, string> };
 export type MemoryRetainOutcome = "succeeded" | "failed" | "unknown";
 export type MemoryStatus = { available: boolean; factCount: number | null };
 
@@ -38,7 +38,7 @@ export interface MemoryProvider {
 /** hindsight-client 的最小适配面（便于测试注入 mock，也便于将来换薄 fetch 实现）。 */
 export interface HindsightLike {
   createBank(bankId: string): Promise<unknown>;
-  retain(bankId: string, content: string, options: { context?: string; signal?: AbortSignal }): Promise<unknown>;
+  retain(bankId: string, content: string, options: { context?: string; metadata?: Record<string, string>; signal?: AbortSignal }): Promise<unknown>;
   recall(
     bankId: string,
     query: string,
@@ -130,7 +130,7 @@ export function createHindsightMemoryProvider(deps: {
     return client;
   };
 
-  const retainWithOutcome = async ({ bankId, content, context }: MemoryRetainInput): Promise<MemoryRetainOutcome> => {
+  const retainWithOutcome = async ({ bankId, content, context, metadata }: MemoryRetainInput): Promise<MemoryRetainOutcome> => {
     const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -142,7 +142,7 @@ export function createHindsightMemoryProvider(deps: {
         resolve("unknown");
       }, RETAIN_TIMEOUT_MS);
     });
-    const request = Promise.resolve().then(() => getClient().retain(bankId, content, { context, signal: controller.signal }))
+    const request = Promise.resolve().then(() => getClient().retain(bankId, content, { context, metadata, signal: controller.signal }))
       .then((): MemoryRetainOutcome => "succeeded")
       .catch((error: unknown): MemoryRetainOutcome => {
         if (timedOut || (error instanceof Error && error.name === "AbortError")) return "unknown";

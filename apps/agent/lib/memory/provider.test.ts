@@ -96,6 +96,14 @@ describe("hindsight memory provider", () => {
     await expect(empty.recall({ bankId: "ws_1", query: "q" })).resolves.toEqual([]);
   });
 
+  it("forwards the WorkOS source to Hindsight as structured metadata", async () => {
+    const client = makeClient();
+    const provider = createHindsightMemoryProvider({ apiUrl: "http://localhost", clientFactory: () => client });
+    const metadata = { source: "workos", session_id: "ses_a", run_id: "run_a" };
+    await provider.retainWithOutcome({ bankId: "ws_a", content: "example", context: "{}", metadata });
+    expect(client.retain).toHaveBeenCalledWith("ws_a", "example", expect.objectContaining({ metadata }));
+  });
+
   it("passes context to retain and does not throw when the client rejects", async () => {
     const client = makeClient({ retain: vi.fn().mockRejectedValue(new Error("boom")) });
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);

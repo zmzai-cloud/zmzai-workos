@@ -49,6 +49,7 @@ export function createMemoryRetainHook(): LifecycleHook {
         }
         const status = await getMemoryProvider().retainWithOutcome({
           bankId: input.workspaceId!, content,
+          metadata: { source: "workos", session_id: input.sessionId, ...(runId ? { run_id: runId } : {}) },
           context: JSON.stringify({ sessionId: input.sessionId, ...(runId ? { runId } : {}) }),
         });
         await publish(`memory.retention_${status}`, "pending");

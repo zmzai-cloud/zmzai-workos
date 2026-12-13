@@ -45,3 +45,10 @@ export function mergeMemoryReceipt(current: MemoryReceipt | null, incoming: Memo
   if (oldTime === nextTime && current.retention.status !== "pending" && incoming.retention.status === "pending") return current;
   return incoming;
 }
+
+/** A stale or unauthorized deep link must never send a prompt to a different workspace. */
+export function selectMemoryWorkspace<T extends { workspaceId: string }>(spaces: T[], requested?: string | string[]): T[] | null {
+  if (requested === undefined) return spaces;
+  const selected = spaces.find(space => space.workspaceId === requested);
+  return selected ? [selected, ...spaces.filter(space => space !== selected)] : null;
+}

@@ -36,7 +36,7 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function WorkspaceConfig({ workspaceId }: { workspaceId: string }) {
+export function WorkspaceConfig({ workspaceId, memoryHref }: { workspaceId: string; memoryHref: string | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const [detail, setDetail] = useState<WorkspaceDetail | null>(null);
@@ -319,13 +319,7 @@ export function WorkspaceConfig({ workspaceId }: { workspaceId: string }) {
                 <div className="mt-3 space-y-2 text-xs text-ink-3">
                   <p>Agent 自动把每次任务的经验沉淀到长期记忆，并在后续任务开始时按相关性召回注入，无需手动维护。</p>
                   <p>状态：{memory.enabled ? (memory.available ? "已连接，正常工作中" : "已配置但服务不可用") : "未配置记忆服务"}</p>
-                  {memory.isAdmin && memory.available && (
-                    <div className="rounded-sm border border-line p-2 font-mono text-[11px] leading-relaxed">
-                      <p className="mb-1 font-sans text-ink-2">管理员：本地查看记忆库</p>
-                      <p>ssh -L 9999:127.0.0.1:9999 &lt;host&gt;</p>
-                      <p>打开 http://127.0.0.1:9999 ，bank 为 {workspaceId}</p>
-                    </div>
-                  )}
+                  {memoryHref && <a href={memoryHref} target="_blank" rel="noopener noreferrer" className="inline-block text-accent underline underline-offset-4">在记忆中心查看 ↗</a>}
                 </div>
               )}
             </section>

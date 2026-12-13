@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { memoryAvailabilityLabel, memoryView, mergeMemoryReceipt } from "./memory-view";
+import { selectMemoryWorkspace, memoryAvailabilityLabel, memoryView, mergeMemoryReceipt } from "./memory-view";
 
 describe("memoryView", () => {
   it("shows configuration status and the selected Workspace before send", () => {
@@ -34,5 +34,15 @@ describe("memoryView", () => {
     const view = memoryView({ recall: { status: "hit", usedHitCount: 10, hits: Array.from({ length: 8 }, (_, i) => ({ text: `fact ${i}` })) }, retention: { status: "pending" } });
     expect(view.recallLabel).toBe("本轮参考了过往记忆 · 10 条");
     expect(view.hits).toHaveLength(8);
+  });
+});
+
+describe("Memory workspace link", () => {
+  const workspaces = [{ workspaceId: "ws_a" }, { workspaceId: "ws_b" }];
+  it("only preselects a workspace returned by the authenticated listing", () => {
+    expect(selectMemoryWorkspace(workspaces, "ws_b")).toEqual([workspaces[1], workspaces[0]]);
+    expect(selectMemoryWorkspace(workspaces, undefined)).toBe(workspaces);
+    expect(selectMemoryWorkspace(workspaces, "ws_other")).toBeNull();
+    expect(selectMemoryWorkspace(workspaces, ["ws_b", "ws_a"])).toBeNull();
   });
 });
