@@ -190,6 +190,11 @@ export async function fetchAgentConversation(userId: string, sessionId: string):
   return (await agentRequest(path)).json() as Promise<AgentConversationDetail>;
 }
 
+export async function fetchAgentMemoryReceipt(userId: string, sessionId: string): Promise<AgentConversationDetail["memory"]> {
+  const path = identityPath(`/api/internal/workos/sessions/${encodeURIComponent(sessionId)}?view=memory`, userId);
+  return (await (await agentRequest(path)).json()).memory ?? null;
+}
+
 export async function sendAgentConversationMessage(userId: string, sessionId: string, message: string | { repeatRunId: string }): Promise<{ runId: string; status: string }> {
   const path = `/api/internal/workos/sessions/${encodeURIComponent(sessionId)}/messages`;
   return (await agentRequest(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId, ...(typeof message === "string" ? { prompt: message } : message) }) })).json();

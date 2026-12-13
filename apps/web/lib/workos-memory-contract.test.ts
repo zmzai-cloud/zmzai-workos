@@ -113,3 +113,10 @@ describe("Agent → WorkOS memory contract", () => {
     expect(fixture.calls.every((call) => !call.url.pathname.includes("/runs/"))).toBe(true);
   });
 });
+
+it("returns only the authenticated user's memory receipt even with a previous Agent version", async () => {
+  const response = await readConversation(new Request(`https://workos.test/api/conversations/${sessionId}?view=memory&userId=${ownerB}`), context);
+  expect(await response.json()).toEqual({ memory: upstream.memory });
+  expect(fixture.calls[0].url.searchParams.get("view")).toBe("memory");
+  expect(fixture.calls[0].url.searchParams.get("userId")).toBe(ownerA);
+});

@@ -53,3 +53,9 @@ it("passes terminal time for crash reconciliation and protects an active Run", a
   await GET(req(), ctx);
   expect(m.settle).toHaveBeenLastCalledWith("run_1", expect.any(Date), null);
 });
+
+it("reads the settled memory receipt without loading the full conversation", async () => {
+  const response = await GET(req("&view=memory"), ctx);
+  expect(await response.json()).toEqual({ memory: { retention: { status: "unknown" } } });
+  expect(m.messages).not.toHaveBeenCalled();
+});

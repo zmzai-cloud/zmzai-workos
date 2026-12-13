@@ -299,6 +299,37 @@ export function ConversationView({ recentSessions = [], initial, initialMessages
   }
 
   const latest = runMeta.latestRun;
+  // The chat stream ends at idle, before Hindsight acknowledges the write.
+  // Recheck only this Run's receipt, never replay messages or retry the write.
+  const receiptId = runMeta.memory?.runId;
+  const retention = runMeta.memory?.retention.status;
+  useEffect(() => {
+    if (runActive || !receiptId || latest?.runId !== receiptId ||
+        (retention !== "pending" && retention !== "not_started")) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    async function refreshReceipt() {
+      try {
+        const response = await fetch(`/api/conversations/${encodeURIComponent(sessionId)}?view=memory`, {
+          cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+        });
+        if (response.status === 401 || response.status === 404) return;
+        if (response.ok) {
+          const { memory } = await response.json() as { memory: MemoryReceipt | null };
+          if (controller.signal.aborted || memory?.runId !== receiptId) return;
+          setRunMeta(previous => previous.latestRun?.runId === receiptId
+            ? { ...previous, memory: mergeMemoryReceipt(previous.memory, memory) } : previous);
+        }
+      } catch { /* Transient network errors do not invalidate the existing receipt. */ }
+      if (!controller.signal.aborted && ++attempts < 16) {
+        timer = setTimeout(refreshReceipt, Math.min(10_000, 2000 * (attempts + 1)));
+      }
+    }
+    timer = setTimeout(refreshReceipt, 2000);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [sessionId, receiptId, latest?.runId, retention, runActive]);
+
   const repeatLabel = latest?.status === "failed" ? "重试回复" : "重新生成回复";
   async function repeatReply() {
     if (!draftLoaded || runActive || latest?.active || !latest?.dshPromptId || repeatPending.current) return;

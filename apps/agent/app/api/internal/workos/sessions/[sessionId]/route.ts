@@ -26,6 +26,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ses
   if (memory && (memory.retention.status === "pending" || memory.retention.status === "not_started")) {
     memory = await settleStaleRetention(memory.runId, new Date(), latestRun?.active === false ? latestRun.finishedAt ?? null : null);
   }
+  if (request.nextUrl.searchParams.get("view") === "memory") {
+    return NextResponse.json({ memory }, { headers: { "cache-control": "no-store" } });
+  }
   // parts 供 WorkOS 前端把历史折叠成与直播一致的富消息（text/tool 状态）。
   // reasoning 不出详情接口（既有隐私边界，route.test 显式断言），直播侧适配器同样跳过。
   // 工具 output 只带截断文本——详情接口走整页加载，全量工具产物不该出现在这里。
