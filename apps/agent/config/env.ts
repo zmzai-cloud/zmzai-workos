@@ -21,6 +21,11 @@ const environmentSchema = z.object({
   RELAY_AGENT_URL: z.string().url().default("https://relay.zmzai.cloud"),
   RELAY_AGENT_SERVICE_SECRET_CURRENT: optionalString,
   RELAY_AGENT_SERVICE_SECRET_PREVIOUS: optionalString,
+  // 带图任务的读图模型（经 relay 内部 agent chat 调用，须为目录中的多模态模型）。
+  WORKOS_IMAGE_READER_MODEL: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().min(1).default("glm-5.3-flash"),
+  ),
   SANDBOX_AGENT_URL: z.string().url().default("https://sandbox.zmzai.cloud"),
   SANDBOX_AGENT_SERVICE_SECRET_CURRENT: optionalString,
   AUTOMATION_SCHEDULER_SECRET: optionalString,

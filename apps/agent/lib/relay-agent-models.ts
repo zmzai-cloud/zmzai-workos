@@ -1,8 +1,8 @@
 import { getServerEnvironment } from "@/config/env";
 
 export type AgentModelSelectorData = {
-  featured: { id: string; name: string; description: string; channel?: string; maxInputTokens: number; maxOutputTokens: number; allowedReasoningEfforts: string[] }[];
-  channels: { id: string; name: string; models: { id: string; name: string; channel?: string; meta?: Record<string, string>; maxInputTokens: number; maxOutputTokens: number; allowedReasoningEfforts: string[] }[] }[];
+  featured: { id: string; name: string; description: string; channel?: string; maxInputTokens: number; maxOutputTokens: number; allowedReasoningEfforts: string[]; inputModalities?: string[] }[];
+  channels: { id: string; name: string; models: { id: string; name: string; channel?: string; meta?: Record<string, string>; maxInputTokens: number; maxOutputTokens: number; allowedReasoningEfforts: string[]; inputModalities?: string[] }[] }[];
 };
 
 export async function listRelayAgentModels(userId: string): Promise<AgentModelSelectorData> {

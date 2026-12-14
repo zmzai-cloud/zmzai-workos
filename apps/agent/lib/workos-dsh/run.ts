@@ -23,6 +23,7 @@ import type { TaskPrompt } from "./dispatch";
 import { executionDefaults } from "@/lib/runtime/permission/defaults";
 import { taskTools } from "./task-tools";
 import { qualityGateFailureReason, latestQaCheckStatus } from "@/lib/task-quality-gate";
+import { describeTaskImages, imageReaderModel } from "./image-reading";
 import { runWorker } from "./worker";
 
 // Mongo creates indexes asynchronously on a fresh database. Before accepting
@@ -118,6 +119,11 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
       if (task) await transcript.emit({ type: "task.started", data: {
         ...taskRef, goal: prompt, steps: [], acceptanceCriteria: [],
       } });
+      // 带图任务：先用多模态读图模型（默认 glm-5.3-flash）把图片转成文字，
+      // 主通道保持纯文本。识别失败则回退到「无法查看」提示，不阻塞任务。
+      const imageNotes = task?.images?.length
+        ? await describeTaskImages(task.images, { userId, runId, signal })
+        : null;
       const [instructions, memory, connectors] = await Promise.all([
         workspaceInstructions(session, ws), memoryContextForAttempt(session, prompt, true),
         readOnly ? [] : resolveWorkspaceConnectorTools({ userId, workspaceId, connectorIds: ws.connectorIds }),
@@ -130,7 +136,9 @@ export async function startWorkosRun(session: SessionInfo, run: RunRecord, promp
           instructions, memory,
           task && "先用 glob 查看任务文件，读取所需资料。仅使用已注册工具。交付网页前运行 qa-check，不得编造下载链接。",
           research && "本轮为只读研究，请标明来源和不确定性，禁止执行写操作。",
-          task?.images?.length && "用户附有图片，当前文本通道无法查看图像内容。明确说明此限制，不得猜测图中信息。",
+          task?.images?.length && (imageNotes
+            ? `用户附有 ${task.images.length} 张图片，以下内容已由 ${imageReaderModel()} 识别，请以此为准回答，不要凭空猜测图中信息：\n${imageNotes}`
+            : "用户附有图片，当前文本通道无法查看图像内容。明确说明此限制，不得猜测图中信息。"),
         ].filter(Boolean).join("\n\n"),
         rules: [
           ...executionDefaults,

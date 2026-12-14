@@ -34,7 +34,15 @@ export const relayAgentChatRequestSchema = z.object({
   taskRunId: z.string().min(1).max(128),
   requestId: z.string().min(1).max(128),
   model: z.string().min(1),
-  messages: z.array(z.object({ role: z.string(), content: z.string().nullable() }).passthrough()).min(1),
+  // content 兼容 OpenAI 多模态块数组（text / image_url 等）：带图任务由
+  // 读图模型（多模态）识别图片，主通道仍走纯文本。
+  messages: z.array(z.object({
+    role: z.string(),
+    content: z.union([
+      z.string().nullable(),
+      z.array(z.object({ type: z.string() }).passthrough()).min(1),
+    ]),
+  }).passthrough()).min(1),
   tools: z.array(z.unknown()).optional(),
   tool_choice: z.unknown().optional(),
   stream: z.boolean(),
