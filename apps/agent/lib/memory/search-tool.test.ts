@@ -30,7 +30,7 @@ beforeEach(() => {
   mocks.readMemoryRunState.mockResolvedValue(null);
   mocks.recall.mockResolvedValue([
     { memoryId: "mem_a", text: "部署走 HK 服务器 pm2", score: 0.91 },
-    { memoryId: "mem_b", text: "muzhi 不接 theme", score: 0.72 },
+    { memoryId: "mem_b", text: "blog 不接 theme", score: 0.72 },
   ]);
 });
 
